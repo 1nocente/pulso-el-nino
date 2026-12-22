@@ -32,6 +32,8 @@ cotas/termos; revalidar ao atualizar dependências.
   Subsistemas: `NE, N, SE, S` (SIN) — **não** copiar para as 5 regiões do IBGE.
 - **INPE:** HTTP 200 para `20261220` e `20261221`; CSV 2026-12-20 com 5.268 focos, 26 estados,
   6 biomas, 8 satélites. Campo `-999` em `numero_dias_sem_chuva` é sentinela de ausente.
+  Coleta 2026-12-22 trouxe 2026-12-21 (7.381 focos) e 2026-12-22 (489 focos — dia ainda
+  em andamento, dado parcial: não comparar diretamente com dia completo).
 
 ## Fontes condicionais (não integradas no MVP — só após viabilidade)
 
