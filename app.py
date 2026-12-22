@@ -29,19 +29,16 @@ from pulso import armazenamento as arm  # noqa: E402
 from pulso import cidades as cid  # noqa: E402
 from pulso import indice as ind  # noqa: E402
 from pulso import qualidade as q  # noqa: E402
+from pulso import ui_tema as ui  # noqa: E402
 from pulso.fontes import inmet  # noqa: E402
 
 st.set_page_config(page_title="Pulso El Niño", page_icon="🌊", layout="wide")
 
-COR_FASE = {"EL_NINO": "#d9480f", "LA_NINA": "#1c7ed6", "NEUTRO": "#868e96", "DESCONHECIDO": "#495057"}
-COR_ESTADO = {"SAUDAVEL": "#2f9e44", "ATRASADO": "#f08c00", "DEGRADADO": "#e03131",
-              "INDISPONIVEL": "#c92a2a", "DESCONHECIDO": "#868e96"}
-# Paleta única de risco (mesma em todas as páginas e na barra lateral):
-# BAIXO (verde), MODERADO (âmbar), ELEVADO (laranja), MUITO ELEVADO (vermelho),
-# DADOS_INSUFICIENTES (cinza). Usada em badges, tabelas e legenda.
-COR_RISCO = {"BAIXO": "#2f9e44", "MODERADO": "#f08c00", "ELEVADO": "#e8590c",
-             "MUITO ELEVADO": "#c92a2a", "MUITO_ELEVADO": "#c92a2a",
-             "DADOS_INSUFICIENTES": "#868e96", "DADOS INSUFICIENTES": "#868e96"}
+# Paleta única (mesma em todas as páginas, na sidebar e nos gráficos) — vem do
+# sistema visual em src/pulso/ui_tema.py, derivado do banner.
+COR_FASE = ui.COR_FASE
+COR_ESTADO = ui.COR_ESTADO
+COR_RISCO = ui.COR_RISCO
 
 
 def cor_risco(nivel: str) -> str:
@@ -51,17 +48,7 @@ def cor_risco(nivel: str) -> str:
 def badge_risco(nivel: str) -> str:
     return badge(str(nivel).replace("_", " "), cor_risco(nivel))
 
-CSS = """
-<style>
-.stApp { background: #0b1220; color: #e6edf3; }
-h1, h2, h3 { color: #e6edf3; }
-[data-testid="stMetric"] { background: #111a2e; border: 1px solid #1f2a44; border-radius: 10px; padding: 12px; }
-.aviso { background:#2b1d00; border:1px solid #f08c00; color:#ffd8a8; padding:10px 14px; border-radius:8px; font-size:0.9rem; }
-.badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.75rem; font-weight:600; color:#fff; }
-.rodape { color:#8b98ad; font-size:0.8rem; }
-</style>
-"""
-st.markdown(CSS, unsafe_allow_html=True)
+st.markdown(ui.css(), unsafe_allow_html=True)
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -84,8 +71,7 @@ def badge(texto: str, cor: str) -> str:
     return f'<span class="badge" style="background:{cor}">{texto}</span>'
 
 
-COR_FRESCOR = {"AO_VIVO": "#2f9e44", "CACHE": "#2f9e44", "DESATUALIZADO": "#f08c00",
-               "FALLBACK": "#f08c00", "SEM_DADO": "#868e96"}
+COR_FRESCOR = ui.COR_FRESCOR
 
 # Tolerância (min) e tempo de rede (s) da busca ao vivo da página "Brasil agora".
 TOLERANCIA_AO_VIVO = {"open_meteo_current": 15, "inmet_avisos": 5}
@@ -281,6 +267,21 @@ def fase_atual():
             "episodio": vigente}
 
 
+def _cli_ultimo():
+    """Última observação por cidade na janela curta (~40 dias) + agregados."""
+    cli = tabela("clima_anomalias_cidade_dia")
+    if cli.empty:
+        return cli
+    return cli.sort_values("data").groupby("cidade").tail(1)
+
+
+def _saude_fontes():
+    saude = tabela("saude_fontes")
+    if saude.empty:
+        return saude
+    return saude.drop_duplicates(subset=["fonte"], keep="last")
+
+
 def texto_fase(f) -> str:
     """Deixa explícito: episódio confirmado pela regra de 5 sobreposições ou
     apenas o limiar atingido no último RONI."""
@@ -297,24 +298,81 @@ def texto_fase(f) -> str:
 # --------------------------------------------------------------------------
 # Sidebar
 # --------------------------------------------------------------------------
-st.sidebar.title("🌊 Pulso El Niño")
-st.sidebar.caption("Plataforma brasileira de inteligência climática e monitoramento NOC")
+st.sidebar.markdown(
+    '<div class="noc-side-brand"><span class="dot"></span>'
+    '<div><div class="name">Pulso El Niño</div>'
+    '<div class="tag">NOC do clima e da energia</div></div></div>',
+    unsafe_allow_html=True)
 paginas = ["Visão geral", "Brasil agora", "Monitor ENSO", "Monitor Brasil",
            "Inteligência ambiental", "Energia", "Centro de incidentes",
            "Observabilidade dos dados", "Laboratório ML", "Metodologia e fontes"]
-pagina = st.sidebar.radio("Navegação", paginas, label_visibility="collapsed")
+pagina = st.sidebar.radio(
+    "Navegação", paginas, label_visibility="collapsed",
+    format_func=lambda p: f"{ui.ICONE_PAGINA.get(p, '•')}  {p}")
 versao = arm.versao_dados()
-st.sidebar.markdown("---")
-st.sidebar.caption("Versão dos dados carregados (UTC):")
-for nome, meta in list(versao.items())[:6]:
-    st.sidebar.caption(f"• {nome}: {meta['atualizado_em_utc']}")
-st.sidebar.caption(f"Total de tabelas tratadas: {len(versao)}")
 st.sidebar.markdown("---")
 st.sidebar.caption("Legenda de risco (mesma em todas as páginas):")
 st.sidebar.markdown(
     " ".join(badge_risco(n) for n in ("BAIXO", "MODERADO", "ELEVADO", "MUITO_ELEVADO",
                                       "DADOS_INSUFICIENTES")),
     unsafe_allow_html=True)
+st.sidebar.markdown("---")
+st.sidebar.markdown(
+    '<div class="noc-side-foot">'
+    f'<b>{len(versao)}</b> tabelas tratadas · atualizado '
+    f'{str(max((m.get("atualizado_em_utc", "") for m in versao.values()), default="n/d"))[:16]} UTC<br>'
+    '<a href="https://github.com/1nocente/pulso-el-nino" target="_blank" rel="noopener">GitHub do projeto</a> · '
+    '<a href="https://github.com/1nocente/pulso-el-nino/blob/main/docs/metodologia.md" target="_blank" rel="noopener">Metodologia</a> · '
+    '<a href="https://github.com/1nocente/pulso-el-nino/blob/main/docs/fontes.md" target="_blank" rel="noopener">Fontes</a>'
+    '</div>', unsafe_allow_html=True)
+
+
+def cabecalho():
+    """Faixa de produto no topo: banner + nome + frase + selo de frescor + aviso."""
+    f = fase_atual()
+    uri = ui.banner_data_uri()
+    img = (f'<img class="noc-hero-img" src="{uri}" alt="Pulso El Niño — NOC do clima e da '
+           'energia do Brasil" />') if uri else ""
+    selos = []
+    agora_d, meta_d = tempo_agora()
+    if not agora_d.empty:
+        m = dict(meta_d)
+        m["idade_cache_s"] = _idade_cache_s(m.get("coletado_em_utc"))
+        texto_d, chave_d = _rotulo_frescor(m)
+        selos.append(ui.selo_status(f"tempo presente: {texto_d}",
+                                    COR_FRESCOR.get(chave_d, ui.COR["neutro"])))
+    if f:
+        selos.append(ui.selo_status(f["fase"], COR_FASE.get(f["fase"], ui.COR["neutro"])))
+        selos.append(ui.selo(f"RONI {f['valor']:+.2f} °C · {f['ref']}", "#17324d"))
+    saude = tabela("saude_fontes")
+    if not saude.empty:
+        ok = int((saude["estado"] == "SAUDAVEL").sum())
+        cor_ok = ui.COR["ok"] if ok == len(saude) else ui.COR["atencao"]
+        selos.append(ui.selo(f"{ok}/{len(saude)} fontes saudáveis", "#17324d"))
+    selos.append(ui.selo("não é alerta oficial", "#3a2a06"))
+    st.markdown(
+        '<div class="noc-hero pulso-hero">'
+        f'{img}<div class="noc-hero-overlay"></div>'
+        '<div class="noc-hero-body">'
+        '<div class="noc-hero-kicker">Observatório público · ENSO · clima · energia</div>'
+        '<div class="noc-hero-title">Pulso <em>El Niño</em></div>'
+        '<div class="noc-hero-sub">NOC do clima e da energia do Brasil — El Niño, La Niña e os '
+        'sinais que chegam ao Brasil: chuva, seca, calor, fogo e energia.</div>'
+        f'<div class="noc-hero-meta">{"".join(selos)}</div>'
+        '</div></div>', unsafe_allow_html=True)
+
+
+def rodape():
+    st.markdown(
+        '<div class="rodape">Pulso El Niño — observatório público experimental de portfólio. '
+        'Cada número tem fonte, data, método e estado de saúde da coleta. '
+        'Não é alerta oficial.<br>'
+        '<a href="https://github.com/1nocente/pulso-el-nino" target="_blank" rel="noopener">GitHub</a> · '
+        '<a href="https://github.com/1nocente/pulso-el-nino/blob/main/docs/fontes.md" target="_blank" rel="noopener">Fontes</a> · '
+        '<a href="https://github.com/1nocente/pulso-el-nino/blob/main/docs/metodologia.md" target="_blank" rel="noopener">Metodologia</a> · '
+        '<a href="https://github.com/1nocente/pulso-el-nino/blob/main/docs/operacao.md" target="_blank" rel="noopener">Operação</a>'
+        '</div>', unsafe_allow_html=True)
+
 
 aviso()
 
@@ -322,72 +380,164 @@ aviso()
 # 1. Visão geral / wallboard
 # --------------------------------------------------------------------------
 if pagina == "Visão geral":
-    st.title("Visão geral — Pulso El Niño")
+    cabecalho()
     f = fase_atual()
-    c1, c2, c3, c4 = st.columns(4)
+    cli = _cli_ultimo()
+    saude = _saude_fontes()
+    ear = tabela("energia_ear_dia")
+
+    # ---- KPIs (3-4 números que importam) --------------------------------
+    k = st.columns(4)
     if f:
-        c1.metric("RONI vigente", f"{f['valor']:+.2f} °C", f"ref. {f['ref']}")
-        c1.markdown(badge(f["fase"], COR_FASE.get(f["fase"], "#495057")), unsafe_allow_html=True)
-        c1.caption(texto_fase(f))
+        k[0].markdown(ui.kpi(
+            "RONI vigente", f"{f['valor']:+.2f}", unidade="°C",
+            contexto=f"referência {f['ref']} · NOAA/CPC",
+            selo_html=ui.selo_status(f["fase"], COR_FASE.get(f["fase"], ui.COR["neutro"])),
+            cor=COR_FASE.get(f["fase"])), unsafe_allow_html=True)
     else:
-        c1.metric("RONI vigente", "n/d")
-    cli = tabela("clima_anomalias_cidade_dia")
+        k[0].markdown(ui.kpi("RONI vigente", "n/d", contexto="sem dado ENSO tratado",
+                             selo_html=ui.selo_status("DESCONHECIDO", ui.COR["neutro"])),
+                      unsafe_allow_html=True)
     if not cli.empty:
-        ult = cli.sort_values("data").groupby("cidade").tail(1)
-        c2.metric("Cidades-sentinela", f"{ult['cidade'].nunique()}/15", "com dado recente")
-        c3.metric("Chuva 30d média", f"{ult['chuva_30d'].mean():.0f} mm", "últimas 15 cidades")
-    saude = tabela("saude_fontes")
+        n = cli["cidade"].nunique()
+        k[1].markdown(ui.kpi(
+            "Cidades-sentinela", f"{n}/15", contexto=f"última observação {str(cli['data'].max())[:10]}",
+            selo_html=ui.selo("sem interpolação", "#17324d"), cor=ui.COR["frio"]),
+            unsafe_allow_html=True)
+        k[2].markdown(ui.kpi(
+            "Chuva 30 dias (média)", f"{cli['chuva_30d'].mean():.0f}", unidade="mm",
+            contexto="média das 15 cidades-sentinela",
+            selo_html=ui.selo(f"Tmax média {cli['temp_max_c'].mean():.1f} °C", "#17324d"),
+            cor=ui.COR["frio2"]), unsafe_allow_html=True)
+    else:
+        k[1].markdown(ui.kpi("Cidades-sentinela", "n/d", contexto="sem observação recente"),
+                      unsafe_allow_html=True)
+        k[2].markdown(ui.kpi("Chuva 30 dias (média)", "n/d", contexto="sem observação recente"),
+                      unsafe_allow_html=True)
     if not saude.empty:
-        ok = (saude["estado"] == "SAUDAVEL").sum()
-        c4.metric("Fontes saudáveis", f"{ok}/{len(saude)}")
-    st.markdown("---")
+        ok = int((saude["estado"] == "SAUDAVEL").sum())
+        cor = ui.COR["ok"] if ok == len(saude) else ui.COR["atencao"]
+        k[3].markdown(ui.kpi(
+            "Fontes saudáveis", f"{ok}/{len(saude)}",
+            contexto="saúde NOC por cadência esperada de cada fonte",
+            selo_html=ui.selo_status("SAUDAVEL" if ok == len(saude) else "ATENÇÃO", cor),
+            cor=cor), unsafe_allow_html=True)
+    else:
+        k[3].markdown(ui.kpi("Fontes saudáveis", "n/d", contexto="sem tabela de saúde"),
+                      unsafe_allow_html=True)
+
+    # ---- Gráfico principal: fase ENSO (RONI) ----------------------------
+    st.markdown(ui.secao("Fase ENSO vigente", "RONI — índice relativo NOAA/CPC, últimos 120 meses"),
+                unsafe_allow_html=True)
     col_a, col_b = st.columns([2, 1])
     with col_a:
-        st.subheader("Fase ENSO vigente (RONI — NOAA/CPC)")
         enso = tabela("enso_indices")
         if not enso.empty:
             r = enso[enso["indice"] == "roni"].sort_values("referencia").tail(120)
             r["data"] = pd.to_datetime(r["referencia"] + "-01")
             fig = go.Figure()
-            fig.add_hrect(y0=0.5, y1=r["valor_c"].max() + 0.2, fillcolor="#d9480f", opacity=0.08, line_width=0)
-            fig.add_hrect(y0=-0.5, y1=r["valor_c"].min() - 0.2, fillcolor="#1c7ed6", opacity=0.08, line_width=0)
+            fig.add_hrect(y0=0.5, y1=max(0.6, r["valor_c"].max() + 0.2), fillcolor=ui.COR["quente"],
+                          opacity=0.10, line_width=0)
+            fig.add_hrect(y0=-0.5, y1=min(-0.6, r["valor_c"].min() - 0.2), fillcolor=ui.COR["frio2"],
+                          opacity=0.10, line_width=0)
             fig.add_trace(go.Scatter(x=r["data"], y=r["valor_c"], mode="lines+markers",
-                                     line=dict(color="#ffd43b", width=2), name="RONI"))
-            fig.add_hline(y=0.5, line_dash="dash", line_color="#d9480f")
-            fig.add_hline(y=-0.5, line_dash="dash", line_color="#1c7ed6")
-            fig.update_layout(template="plotly_dark", height=360, margin=dict(l=10, r=10, t=20, b=10),
-                              xaxis_title="Mês de referência", yaxis_title="Anomalia (°C)")
+                                     line=dict(color=ui.COR["quente2"], width=2.4), name="RONI",
+                                     marker=dict(size=4), fill="tozeroy",
+                                     fillcolor="rgba(255,90,43,.08)",
+                                     hovertemplate="%{x|%m/%Y} · RONI %{y:+.2f} °C<extra></extra>"))
+            fig.add_hline(y=0.5, line_dash="dash", line_color=ui.COR["quente"])
+            fig.add_hline(y=-0.5, line_dash="dash", line_color=ui.COR["frio2"])
+            ui.layout_noc(fig, altura=380,
+                          titulo="RONI — anomalia da temperatura do Pacífico equatorial",
+                          subtitulo="linha tracejada = limiar ±0,5 °C (regra NOAA de episódio)",
+                          xaxis_title="Mês de referência", yaxis_title="Anomalia (°C)")
             st.plotly_chart(fig, width="stretch")
             st.caption("Índice mensal; não é métrica ao vivo. Fonte: NOAA/CPC.")
         else:
-            st.info("Dados ENSO indisponíveis. Rode a coleta.")
+            st.markdown(ui.estado_vazio("◌", "Sem dados ENSO tratados",
+                                        "Rode `python scripts/coletar.py noaa` para reconstruir a série."),
+                        unsafe_allow_html=True)
     with col_b:
-        st.subheader("Saúde das fontes (NOC)")
+        if f:
+            st.markdown(ui.card(
+                f'<div class="noc-kpi-label">Leitura da fase</div>'
+                f'<div style="font-size:.95rem;color:#fff;font-weight:700;margin-bottom:4px">'
+                f'{ui.selo_status(f["fase"], COR_FASE.get(f["fase"], ui.COR["neutro"]))}</div>'
+                f'<div class="noc-kpi-ctx">{ui._esc(texto_fase(f))}</div>'
+            ), unsafe_allow_html=True)
         if not saude.empty:
+            linhas = []
             for _, row in saude.iterrows():
-                st.markdown(f"**{row['fonte']}** — " + badge(row["estado"], COR_ESTADO.get(row["estado"], "#495057")),
-                            unsafe_allow_html=True)
-                st.caption(f"ref. {row.get('referencia', row.get('ultima_coleta_valida'))} · "
-                           f"fim {row.get('fim_periodo', 'n/d')} · pub. esperada "
-                           f"{row.get('publicacao_esperada', 'n/d')} · coleta "
-                           f"{str(row.get('ultima_coleta_utc', 'n/d'))[:10]} · "
-                           f"atraso {row['atraso_dias']} d")
-            st.caption("Estados calculados por cadência esperada (fonte mensal não fica indisponível por não "
-                       "atualizar ontem). ONS/INPE/open_meteo seguem o calendário de publicação de cada fonte.")
-    st.subheader("Resumo do Brasil (última observação por cidade)")
+                cor = COR_ESTADO.get(row["estado"], ui.COR["neutro"])
+                linhas.append(
+                    f'<div class="noc-src-row"><span class="n">'
+                    f'<span class="noc-light" style="background:{cor};box-shadow:0 0 8px {cor}"></span>'
+                    f'{ui._esc(row["fonte"])}</span>'
+                    f'<span class="d">{ui._esc(row["estado"])} · atraso '
+                    f'{row.get("atraso_exibido_dias", row.get("atraso_dias"))} d</span></div>')
+            st.markdown(ui.card(
+                '<div class="noc-kpi-label">Saúde das fontes (NOC)</div>' + "".join(linhas) +
+                '<div class="noc-kpi-ctx">Estados calculados por cadência esperada de cada fonte.</div>'),
+                unsafe_allow_html=True)
+
+    # ---- Atalhos para as outras páginas ---------------------------------
+    st.markdown(ui.secao("Ir para", "cada número tem fonte, data, método e estado de saúde"),
+                unsafe_allow_html=True)
+    atalhos = [
+        ("Brasil agora", "tempo presente ao vivo e alertas oficiais vigentes"),
+        ("Monitor ENSO", "RONI, ONI e anomalias semanais do Pacífico"),
+        ("Monitor Brasil", "chuva e temperatura nas 15 cidades-sentinela"),
+        ("Inteligência ambiental", "índice experimental, SPI e correlação"),
+        ("Energia", "EAR/ENA por subsistema do SIN (ONS)"),
+        ("Observabilidade dos dados", "saúde, frescor e execuções de coleta"),
+    ]
+    cols = st.columns(3)
+    for i, (nome, desc) in enumerate(atalhos):
+        with cols[i % 3]:
+            st.markdown(
+                f'<div class="noc-shortcut"><div class="t">{ui.ICONE_PAGINA.get(nome, "•")} '
+                f'{ui._esc(nome)}</div><div class="d">{ui._esc(desc)}</div></div>',
+                unsafe_allow_html=True)
+
+    # ---- Energia (contexto) ---------------------------------------------
+    if not ear.empty:
+        ear2 = ear.copy()
+        ear2["data"] = pd.to_datetime(ear2["data"])
+        ult_ear = ear2.sort_values("data").groupby("subsistema").tail(1)
+        st.markdown(ui.secao("Energia agora", "Energia Armazenada (EAR) — última observação por "
+                            "subsistema do SIN"), unsafe_allow_html=True)
+        cols = st.columns(min(4, len(ult_ear)))
+        for i, (_, row) in enumerate(ult_ear.iterrows()):
+            v = float(row["ear_percentual"])
+            cor = ui.COR["ok"] if v >= 70 else (ui.COR["atencao"] if v >= 40 else ui.COR["critico"])
+            cols[i % len(cols)].markdown(ui.kpi(
+                f"{row['subsistema_nome']}", f"{v:.1f}", unidade="% EAR",
+                contexto=f"referência {str(row['data'])[:10]} · ONS",
+                selo_html=ui.selo(f"{row['subsistema']}", "#17324d"), cor=cor),
+                unsafe_allow_html=True)
+
+    # ---- Resumo do Brasil (tabela) --------------------------------------
+    st.markdown(ui.secao("Resumo do Brasil", "última observação por cidade (janela curta)"),
+                unsafe_allow_html=True)
     if not cli.empty:
-        ult = cli.sort_values("data").groupby("cidade").tail(1).sort_values("chuva_30d", ascending=False)
+        ult = cli.sort_values("chuva_30d", ascending=False)
         num = ["chuva_30d", "anomalia_chuva_dia", "temp_max_c", "anomalia_temp_max",
                "percentil_chuva_dia"]
         vis = ult[["cidade", "data"] + num].copy()
         vis[num] = vis[num].astype(float).round(1)
         st.dataframe(vis, width="stretch", hide_index=True)
+    else:
+        st.markdown(ui.estado_vazio("◌", "Sem observações recentes",
+                                    "Rode `python scripts/coletar.py open_meteo` e "
+                                    "`python scripts/reconstruir.py`."), unsafe_allow_html=True)
+    rodape()
 
 # --------------------------------------------------------------------------
 # 1b. Brasil agora — tempo presente (Open-Meteo) e avisos oficiais (INMET)
 # --------------------------------------------------------------------------
 elif pagina == "Brasil agora":
-    st.title("Brasil agora — tempo presente e alertas oficiais vigentes")
+    st.markdown(ui.secao("Brasil agora", "tempo presente e alertas oficiais vigentes"),
+                unsafe_allow_html=True)
     st.caption("Tempo presente: Open-Meteo Forecast API, bloco `current` (modelo numérico, "
                "não estação e não reanálise). Avisos: feed RSS oficial do INMET "
                "(apiprevmet3.inmet.gov.br/avisos/rss), reproduzidos como a fonte publica. "
@@ -398,16 +548,18 @@ elif pagina == "Brasil agora":
     avisos, meta_avisos = avisos_inmet()
 
     # ---- 1) Tempo presente -------------------------------------------------
-    st.subheader("Tempo presente — 15 cidades-sentinela")
+    st.markdown(ui.secao("Tempo presente", "15 cidades-sentinela"), unsafe_allow_html=True)
     if agora.empty:
-        st.warning("Sem leitura de tempo presente. Rode `python scripts/coletar.py open_meteo`.")
+        st.markdown(ui.estado_vazio("◌", "Sem leitura de tempo presente",
+                                    "Rode `python scripts/coletar.py open_meteo`."),
+                    unsafe_allow_html=True)
     else:
         coleta_max = agora["coletado_em_utc"].max()
         emis_max = agora["emitido_em_utc"].max()
         meta_agora["idade_cache_s"] = _idade_cache_s(meta_agora.get("coletado_em_utc"))
         texto_badge, chave_cor = _rotulo_frescor(meta_agora)
-        c0 = st.columns([2, 2, 3, 3])
-        c0[0].markdown(badge(texto_badge, COR_FRESCOR.get(chave_cor, "#868e96")),
+        c0 = st.columns([1.4, 1.6, 3, 3])
+        c0[0].markdown(ui.selo_status(texto_badge, COR_FRESCOR.get(chave_cor, ui.COR["neutro"])),
                        unsafe_allow_html=True)
         c0[1].caption(f"origem: {meta_agora['origem']} · tolerância "
                       f"{meta_agora['tolerancia_min']} min")
@@ -434,16 +586,36 @@ elif pagina == "Brasil agora":
         vis = vis.dropna(subset=["temperatura_c"])
 
         if not vis.empty:
+            # Cards por região: leitura rápida (o que está acontecendo agora)
+            por_regiao = (vis.sort_values("temperatura_c", ascending=False)
+                          .groupby("regiao").head(3))
+            cols = st.columns(min(3, max(1, vis["regiao"].nunique())))
+            for i, (reg, g) in enumerate(por_regiao.groupby("regiao")):
+                quente = g.sort_values("temperatura_c", ascending=False).iloc[0]
+                fria = g.sort_values("temperatura_c").iloc[0]
+                cols[i % len(cols)].markdown(ui.kpi(
+                    f"Região {reg}", f"{quente['temperatura_c']:.1f}", unidade="°C",
+                    contexto=f"máx. {quente['nome']} · mín. {fria['nome']} {fria['temperatura_c']:.1f} °C",
+                    selo_html=ui.selo(quente.get("weather_texto") or "n/d", "#17324d"),
+                    cor=ui.COR["quente"] if quente["temperatura_c"] >= 30 else ui.COR["frio"]),
+                    unsafe_allow_html=True)
             mapa = px.scatter_map(
                 vis, lat="lat_modelo", lon="lon_modelo", color="temperatura_c",
                 hover_name="nome", hover_data={"uf": True, "regiao": True,
                                                "sensacao_c": True, "umidade_pct": True,
                                                "weather_texto": True, "temperatura_c": True},
-                color_continuous_scale="RdYlBu_r", range_color=(-5, 45), zoom=3.4,
+                color_continuous_scale=[[0, "#1b4b6b"], [0.35, "#35c8ff"], [0.6, "#ffb020"],
+                                        [1, "#ff3b1f"]],
+                range_color=(-5, 45), zoom=3.4,
                 center={"lat": -15.0, "lon": -52.0}, height=520,
+                map_style="carto-darkmatter",
                 labels={"temperatura_c": "Temp. (°C)"})
-            mapa.update_layout(template="plotly_dark",
-                               title="Tempo presente — marcadores pontuais (Open-Meteo current)")
+            ui.layout_noc(mapa, altura=520,
+                          titulo="Tempo presente — marcadores pontuais (Open-Meteo current)",
+                          subtitulo="pontos = 15 cidades-sentinela; cor = temperatura (°C)")
+            mapa.update_layout(coloraxis_colorbar=dict(
+                title="°C", thickness=12, len=0.7, tickfont=dict(color="#9fb3c8"),
+                title_font=dict(color="#9fb3c8")))
             st.plotly_chart(mapa, width="stretch")
             st.caption("Pontos = 15 cidades-sentinela (3 por região). Sem interpolação. "
                        "Lat/lon exibidos são o centroide do pixel do modelo, não a estação.")
@@ -459,20 +631,25 @@ elif pagina == "Brasil agora":
                 "weather_texto": "Tempo"})
             st.dataframe(tab.round(1), width="stretch", hide_index=True)
         else:
-            st.info("Nenhuma cidade no filtro selecionado.")
+            st.markdown(ui.estado_vazio("◌", "Nenhuma cidade no filtro",
+                                        "Escolha outra região/UF."), unsafe_allow_html=True)
 
     # ---- 2) Avisos oficiais vigentes (INMET) -------------------------------
-    st.subheader("Alertas oficiais vigentes — INMET")
+    st.markdown(ui.secao("Alertas oficiais vigentes", "INMET — feed RSS oficial"),
+                unsafe_allow_html=True)
     st.caption("Fonte: feed RSS oficial do INMET. Texto, severidade e áreas são os da fonte; "
                "o Pulso El Niño não cria nem edita alertas.")
     if avisos.empty:
-        st.info("Sem avisos na tabela tratada. Rode `python scripts/coletar.py inmet`.")
+        st.markdown(ui.estado_vazio("◌", "Sem avisos na tabela tratada",
+                                    "Rode `python scripts/coletar.py inmet`."),
+                    unsafe_allow_html=True)
     else:
         coleta_av = avisos["coletado_em_utc"].max()
         meta_avisos["idade_cache_s"] = _idade_cache_s(meta_avisos.get("coletado_em_utc"))
         texto_badge_av, chave_cor_av = _rotulo_frescor(meta_avisos)
-        ca = st.columns([2, 2, 3, 3])
-        ca[0].markdown(badge(texto_badge_av, COR_FRESCOR.get(chave_cor_av, "#868e96")),
+        ca = st.columns([1.4, 1.6, 3, 3])
+        ca[0].markdown(ui.selo_status(texto_badge_av,
+                                      COR_FRESCOR.get(chave_cor_av, ui.COR["neutro"])),
                        unsafe_allow_html=True)
         ca[1].caption(f"origem: {meta_avisos['origem']} · tolerância "
                       f"{meta_avisos['tolerancia_min']} min")
@@ -490,25 +667,30 @@ elif pagina == "Brasil agora":
                              value=False, key="inmet_hist")
         cont = inmet.resumo_por_severidade(lista, apenas_vigentes=True)
         st.markdown(" ".join(
-            f"{badge(f'{k}: {v}', inmet.COR_SEVERIDADE[k])}" for k, v in cont.items()
+            f"{ui.selo_status(f'{k}: {v}', inmet.COR_SEVERIDADE[k])}" for k, v in cont.items()
         ), unsafe_allow_html=True)
         if not vigentes:
-            st.info("Sem avisos vigentes na fonte oficial.")
-            st.caption("Isto não significa risco zero: significa apenas que o feed do INMET "
-                       "não tem aviso vigente no momento da coleta.")
+            st.markdown(ui.estado_vazio("◌", "Sem avisos vigentes na fonte oficial",
+                                        "Isto não significa risco zero: significa apenas que o feed "
+                                        "do INMET não tem aviso vigente no momento da coleta."),
+                        unsafe_allow_html=True)
         mostrar = vigentes if not ver_hist else (vigentes + historico)
         for a in mostrar:
-            titulo = f"{a['evento']} — {a['severidade']}" + ("" if a["vigente"] else " (expirado)")
-            with st.expander(titulo, expanded=bool(a["vigente"])):
-                st.markdown(badge(a["severidade"], inmet.COR_SEVERIDADE.get(a["severidade"],
-                                                                           "#495057"))
-                            + " " + badge("VIGENTE" if a["vigente"] else "EXPIRADO",
-                                          "#2f9e44" if a["vigente"] else "#868e96"),
-                            unsafe_allow_html=True)
-                st.caption(f"Emitido pela fonte em: {fmt_brasilia(a.get('inicio_utc'))} · "
-                           f"válido até: {fmt_brasilia(a.get('fim_utc'))} · "
-                           f"coletado pelo sistema em: {fmt_brasilia(a.get('coletado_em_utc'))}")
-                st.write(a.get("descricao") or "")
+            cor_sev = inmet.COR_SEVERIDADE.get(a["severidade"], "#495057")
+            with st.expander(f"{a['evento']} — {a['severidade']}" +
+                             ("" if a["vigente"] else " (expirado)"),
+                             expanded=bool(a["vigente"])):
+                st.markdown(
+                    f'<div class="noc-alert" style="border-left-color:{cor_sev}">'
+                    f'<div class="noc-alert-h">'
+                    f'{ui.selo_status(a["severidade"], cor_sev)}'
+                    f'{ui.selo_status("VIGENTE" if a["vigente"] else "EXPIRADO", ui.COR["ok"] if a["vigente"] else ui.COR["neutro"])}'
+                    f'</div>'
+                    f'<div class="noc-alert-d">{ui._esc(a.get("descricao") or "")}</div>'
+                    f'<div class="noc-alert-m">Emitido pela fonte em: {fmt_brasilia(a.get("inicio_utc"))} · '
+                    f'válido até: {fmt_brasilia(a.get("fim_utc"))} · '
+                    f'coletado pelo sistema em: {fmt_brasilia(a.get("coletado_em_utc"))}</div>'
+                    '</div>', unsafe_allow_html=True)
                 if a.get("areas"):
                     st.caption(f"Áreas afetadas (como na fonte): {a['areas']}")
                 if a.get("link_grafico") or a.get("link"):
@@ -517,17 +699,20 @@ elif pagina == "Brasil agora":
             st.caption("Nenhum aviso expirado no feed.")
 
     # ---- 3) Registros públicos da Defesa Civil (IDAP) ----------------------
-    st.subheader("Registros públicos da Defesa Civil (IDAP)")
+    st.markdown(ui.secao("Registros públicos da Defesa Civil", "IDAP"),
+                unsafe_allow_html=True)
     st.caption("Reflete o **cadastro oficial** publicado pela Defesa Civil (IDAP — Interface de "
                "Divulgação de Alertas Públicos), com o canal informado pela fonte (Cell Broadcast, "
                "SMS, etc.). **Não é interceptação direta de sinal de celular** e não é alerta em "
                "tempo real.")
     idap = tabela("idap_alertas")
     if idap.empty:
-        st.info("Sem registros do IDAP coletados. O canal de dados abertos do IDAP ainda não "
-                "foi validado neste projeto — nenhum registro é inventado.")
-        st.caption("Quando houver um endpoint público validado, os registros aparecem aqui com "
-                   "canal, município, data/hora e link oficial.")
+        st.markdown(ui.estado_vazio("◌", "Sem registros do IDAP coletados",
+                                    "O canal de dados abertos do IDAP ainda não foi validado neste "
+                                    "projeto — nenhum registro é inventado.",
+                                    "Quando houver um endpoint público validado, os registros "
+                                    "aparecem aqui com canal, município, data/hora e link oficial."),
+                    unsafe_allow_html=True)
     else:
         st.dataframe(idap, width="stretch", hide_index=True)
 
@@ -535,19 +720,28 @@ elif pagina == "Brasil agora":
 # 2. Monitor ENSO
 # --------------------------------------------------------------------------
 elif pagina == "Monitor ENSO":
-    st.title("Monitor ENSO — Pacífico")
+    st.markdown(ui.secao("Monitor ENSO", "Pacífico — RONI, ONI e anomalias semanais"),
+                unsafe_allow_html=True)
     enso = tabela("enso_indices")
     if enso.empty:
-        st.warning("Sem dados ENSO tratados. Rode `python scripts/coletar.py noaa`.")
+        st.markdown(ui.estado_vazio("◌", "Sem dados ENSO tratados",
+                                    "Rode `python scripts/coletar.py noaa`."),
+                    unsafe_allow_html=True)
         st.stop()
     abas = st.tabs(["RONI (principal)", "ONI (comparação)", "Semanal Niño", "Episódios"])
     with abas[0]:
         r = enso[enso["indice"] == "roni"].sort_values("referencia")
         r["data"] = pd.to_datetime(r["referencia"] + "-01")
-        fig = px.line(r, x="data", y="valor_c", title="RONI — índice relativo NOAA (1950–presente)")
-        fig.add_hline(y=0.5, line_dash="dash", line_color="#d9480f")
-        fig.add_hline(y=-0.5, line_dash="dash", line_color="#1c7ed6")
-        fig.update_layout(template="plotly_dark", height=420)
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=r["data"], y=r["valor_c"], mode="lines", name="RONI",
+                                 line=dict(color=ui.COR["quente2"], width=1.8),
+                                 hovertemplate="%{x|%m/%Y} · %{y:+.2f} °C<extra></extra>"))
+        fig.add_hline(y=0.5, line_dash="dash", line_color=ui.COR["quente"])
+        fig.add_hline(y=-0.5, line_dash="dash", line_color=ui.COR["frio2"])
+        ui.layout_noc(fig, altura=420,
+                      titulo="RONI — índice relativo NOAA (1950–presente)",
+                      subtitulo="linha tracejada = limiar ±0,5 °C",
+                      xaxis_title="Mês de referência", yaxis_title="Anomalia (°C)")
         st.plotly_chart(fig, width="stretch")
         st.caption(f"Último valor: {r.iloc[-1]['valor_c']:+.2f} °C em {r.iloc[-1]['referencia']} · "
                    f"fase: {an.classificar_enso(float(r.iloc[-1]['valor_c']))} · Fonte: NOAA/CPC. "
@@ -555,8 +749,11 @@ elif pagina == "Monitor ENSO":
     with abas[1]:
         o = enso[enso["indice"] == "oni"].sort_values("referencia")
         o["data"] = pd.to_datetime(o["referencia"] + "-01")
-        fig = px.line(o, x="data", y="valor_c", title="ONI — Oceanic Niño Index (base 30 anos)")
-        fig.update_layout(template="plotly_dark", height=420)
+        fig = px.line(o, x="data", y="valor_c",
+                      title="ONI — Oceanic Niño Index (base 30 anos)")
+        ui.layout_noc(fig, altura=420, titulo="ONI — Oceanic Niño Index (base 30 anos)",
+                      subtitulo="índice complementar histórico; RONI é o índice oficial atual",
+                      xaxis_title="Mês de referência", yaxis_title="Anomalia (°C)")
         st.plotly_chart(fig, width="stretch")
         st.caption("ONI é complementar histórico; RONI é o índice oficial atual da NOAA.")
     with abas[2]:
@@ -564,9 +761,11 @@ elif pagina == "Monitor ENSO":
         sem["regiao"] = sem["indice"].str.replace("semanal_", "")
         sem["data"] = pd.to_datetime(sem["referencia"])
         fig = px.line(sem[sem["data"] >= sem["data"].max() - pd.Timedelta(days=730)],
-                      x="data", y="valor_c", color="regiao",
-                      title="Anomalia semanal por região Niño (últimos 2 anos)")
-        fig.update_layout(template="plotly_dark", height=420)
+                      x="data", y="valor_c", color="regiao")
+        ui.layout_noc(fig, altura=420,
+                      titulo="Anomalia semanal por região Niño (últimos 2 anos)",
+                      subtitulo="NOAA/CPC wksst9120.for · semana centrada na data indicada",
+                      xaxis_title="Semana", yaxis_title="Anomalia (°C)")
         st.plotly_chart(fig, width="stretch")
         st.caption("Fonte: NOAA/CPC wksst9120.for. Semana centrada na data indicada.")
     with abas[3]:
@@ -580,20 +779,30 @@ elif pagina == "Monitor ENSO":
 # 3. Monitor Brasil
 # --------------------------------------------------------------------------
 elif pagina == "Monitor Brasil":
-    st.title("Monitor Brasil — 15 cidades-sentinela")
+    st.markdown(ui.secao("Monitor Brasil", "15 cidades-sentinela — 3 capitais por região"),
+                unsafe_allow_html=True)
     st.caption("3 capitais por região geográfica. Capitais não representam a região inteira; "
                "fonte Open-Meteo (reanálise ERA5), não estação oficial.")
     _cli_ult = tabela("clima_cidade_dia")
     _ult_data = pd.to_datetime(_cli_ult["data_local"]).max() if not _cli_ult.empty else None
     if _ult_data is not None:
-        st.caption(f"Última data disponível: {_ult_data.strftime('%d/%m/%Y')} "
-                   "(latência esperada de 5 dias da reanálise ERA5 — ECMWF/Copernicus). "
-                   "É por isso que o Monitor Brasil nunca mostra 'ontem': a reanálise "
-                   "publica com ~5 dias de atraso por construção.")
+        st.markdown(
+            ui.card(
+                f'<div class="noc-kpi-label">Latência da reanálise ERA5</div>'
+                f'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
+                f'{ui.selo_status("LATÊNCIA ESPERADA", ui.COR["frio"])}'
+                f'<span style="font-size:.86rem;color:#cfe0f2">Última data disponível: '
+                f'<b>{_ult_data.strftime("%d/%m/%Y")}</b> · latência esperada de 5 dias da '
+                f'reanálise ERA5 (ECMWF/Copernicus)</span></div>'
+                f'<div class="noc-kpi-ctx">É por isso que o Monitor Brasil nunca mostra "ontem": '
+                f'a reanálise publica com ~5 dias de atraso por construção.</div>'),
+            unsafe_allow_html=True)
     cli = tabela("clima_cidade_dia")
     prev = tabela("previsao_cidade_dia")
     if cli.empty:
-        st.warning("Sem dados climáticos tratados. Rode `python scripts/coletar.py open_meteo`.")
+        st.markdown(ui.estado_vazio("◌", "Sem dados climáticos tratados",
+                                    "Rode `python scripts/coletar.py open_meteo`."),
+                    unsafe_allow_html=True)
         st.stop()
     cli["data"] = pd.to_datetime(cli["data_local"])
     cli["nome"] = cli["cidade"].map(lambda c: cid.POR_CODIGO[c].nome if c in cid.POR_CODIGO else c)
@@ -625,21 +834,31 @@ elif pagina == "Monitor Brasil":
                          color_continuous_scale="Blues", zoom=3.4, height=520,
                          center={"lat": -15.0, "lon": -52.0},
                          map_style="carto-darkmatter",
-                         title="Cidades-sentinela — chuva diária recente (mm)")
-    fig.update_layout(template="plotly_dark", margin=dict(l=0, r=0, t=40, b=0))
+                         labels={"chuva_mm": "Chuva (mm)", "chuva_30d": "Chuva 30 d (mm)"})
+    ui.layout_noc(fig, altura=520,
+                  titulo="Cidades-sentinela — chuva diária recente (mm)",
+                  subtitulo="cor = chuva do dia (mm) · tamanho = chuva acumulada em 30 dias (mm)")
     st.plotly_chart(fig, width="stretch")
-    st.subheader("Série diária")
+    st.markdown(ui.secao("Série diária", "chuva e temperatura máxima por cidade"),
+                unsafe_allow_html=True)
     if cid_sel != "Todas":
         s = filtrado.sort_values("data")
         fig2 = go.Figure()
-        fig2.add_trace(go.Bar(x=s["data"], y=s["chuva_mm"], name="Chuva (mm)", marker_color="#4dabf7"))
-        fig2.add_trace(go.Scatter(x=s["data"], y=s["temp_max_c"], name="Tmax (°C)", yaxis="y2", line=dict(color="#ff922b")))
-        fig2.update_layout(template="plotly_dark", height=380, yaxis=dict(title="Chuva (mm)"),
-                           yaxis2=dict(title="Tmax (°C)", overlaying="y", side="right"))
+        fig2.add_trace(go.Bar(x=s["data"], y=s["chuva_mm"], name="Chuva (mm)",
+                              marker_color=ui.COR["frio"]))
+        fig2.add_trace(go.Scatter(x=s["data"], y=s["temp_max_c"], name="Tmax (°C)", yaxis="y2",
+                                  line=dict(color=ui.COR["quente2"])))
+        ui.layout_noc(fig2, altura=380, titulo=f"{cid_sel} — chuva e temperatura máxima",
+                      xaxis_title="Data", yaxis=dict(title="Chuva (mm)"),
+                      yaxis2=dict(title="Tmax (°C)", overlaying="y", side="right",
+                                  gridcolor="rgba(0,0,0,0)"))
         st.plotly_chart(fig2, width="stretch")
     else:
-        st.info("Selecione uma cidade para ver a série diária.")
-    st.subheader("Última observação por cidade")
+        st.markdown(ui.estado_vazio("◌", "Selecione uma cidade",
+                                    "Escolha a cidade no filtro acima para ver a série diária."),
+                    unsafe_allow_html=True)
+    st.markdown(ui.secao("Última observação por cidade", "chuva, temperatura e anomalias"),
+                unsafe_allow_html=True)
     num = ["chuva_mm", "chuva_30d", "temp_max_c", "temp_min_c", "anomalia_chuva_dia",
            "anomalia_temp_max", "percentil_chuva_dia"]
     vis = ult[["nome", "data"] + num].copy()
@@ -647,7 +866,8 @@ elif pagina == "Monitor Brasil":
     st.dataframe(vis, width="stretch", hide_index=True)
     st.caption("Dia climático no fuso local da cidade. Ausente ≠ zero.")
     if not prev.empty:
-        st.subheader("Previsão (Open-Meteo Forecast — modelo, não observação)")
+        st.markdown(ui.secao("Previsão", "Open-Meteo Forecast — modelo, não observação"),
+                    unsafe_allow_html=True)
         p = prev.copy()
         p["nome"] = p["cidade"].map(lambda c: cid.POR_CODIGO[c].nome if c in cid.POR_CODIGO else c)
         if cid_sel != "Todas":
@@ -661,39 +881,58 @@ elif pagina == "Monitor Brasil":
 # 4. Inteligência ambiental
 # --------------------------------------------------------------------------
 elif pagina == "Inteligência ambiental":
-    st.title("Inteligência ambiental")
+    st.markdown(ui.secao("Inteligência ambiental", "anomalias, percentis e índice experimental"),
+                unsafe_allow_html=True)
     st.caption("Anomalias, percentis e índice experimental. Metodologia em docs/metodologia.md.")
     _amb = tabela("clima_cidade_dia")
     if not _amb.empty:
         _amb_ult = pd.to_datetime(_amb["data_local"]).max()
-        st.caption(f"Fonte de chuva/temperatura: reanálise ERA5 (Open-Meteo). Última data "
-                   f"disponível: {_amb_ult.strftime('%d/%m/%Y')} — latência esperada de 5 dias "
-                   "da reanálise (ECMWF/Copernicus): a reanálise não é dado de hoje.")
+        st.markdown(
+            ui.card(
+                f'<div class="noc-kpi-label">Latência da reanálise ERA5</div>'
+                f'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
+                f'{ui.selo_status("LATÊNCIA ESPERADA", ui.COR["frio"])}'
+                f'<span style="font-size:.86rem;color:#cfe0f2">Fonte de chuva/temperatura: reanálise '
+                f'ERA5 (Open-Meteo). Última data disponível: <b>{_amb_ult.strftime("%d/%m/%Y")}</b> '
+                f'— latência esperada de 5 dias da reanálise (ECMWF/Copernicus): a reanálise não é '
+                f'dado de hoje.</span></div>'),
+            unsafe_allow_html=True)
     cli = tabela("clima_anomalias_cidade_dia")
     if cli.empty:
-        st.warning("Sem dados de anomalias. Rode `python scripts/reconstruir.py`.")
+        st.markdown(ui.estado_vazio("◌", "Sem dados de anomalias",
+                                    "Rode `python scripts/reconstruir.py`."),
+                    unsafe_allow_html=True)
         st.stop()
     cli["nome"] = cli["cidade"].map(lambda c: cid.POR_CODIGO[c].nome if c in cid.POR_CODIGO else c)
-    st.subheader("Anomalia de temperatura máxima (última observação)")
+    st.markdown(ui.secao("Anomalia de temperatura máxima", "última observação por cidade"),
+                unsafe_allow_html=True)
     ult = cli.sort_values("data").groupby("nome").tail(1).sort_values("anomalia_temp_max")
     fig = px.bar(ult, x="anomalia_temp_max", y="nome", orientation="h",
-                 color="anomalia_temp_max", color_continuous_scale="RdYlBu_r",
-                 title="Diferença vs média da janela curta (~40 dias) — NÃO é climatologia histórica")
-    fig.update_layout(template="plotly_dark", height=460)
+                 color="anomalia_temp_max",
+                 color_continuous_scale=[[0, "#1b4b6b"], [0.4, "#35c8ff"], [0.6, "#ffb020"],
+                                         [1, "#ff3b1f"]])
+    ui.layout_noc(fig, altura=460,
+                  titulo="Diferença vs média da janela curta (~40 dias)",
+                  subtitulo="NÃO é climatologia histórica · cor = anomalia (°C)")
     st.plotly_chart(fig, width="stretch")
-    st.subheader("Percentil de chuva diária (última observação)")
+    st.markdown(ui.secao("Percentil de chuva diária", "última observação por cidade"),
+                unsafe_allow_html=True)
     fig2 = px.bar(ult.sort_values("percentil_chuva_dia"), x="percentil_chuva_dia", y="nome",
-                  orientation="h", color="percentil_chuva_dia", color_continuous_scale="Blues",
-                  title="Percentil empírico dentro da janela curta (~40 dias)")
-    fig2.update_layout(template="plotly_dark", height=460)
+                  orientation="h", color="percentil_chuva_dia", color_continuous_scale="Blues")
+    ui.layout_noc(fig2, altura=460,
+                  titulo="Percentil empírico dentro da janela curta (~40 dias)",
+                  subtitulo="100 = chuva no topo da janela · cor = percentil")
     st.plotly_chart(fig2, width="stretch")
     st.caption("Janela curta (~40 dias): percentis e diferenças são vs. a média da janela — NÃO são "
                "climatologia histórica. Para seca histórica use o SPI Experimental (CHIRPS, 30 anos) "
                "no Laboratório ML.")
-    st.subheader("Índice experimental por setor")
+    st.markdown(ui.secao("Índice experimental por setor", "faixas heurísticas 0–100"),
+                unsafe_allow_html=True)
     idx = tabela("indice_setor_dia")
     if idx.empty:
-        st.info("Índice experimental ainda não calculado.")
+        st.markdown(ui.estado_vazio("◌", "Índice experimental ainda não calculado",
+                                    "Rode `python scripts/reconstruir.py`."),
+                    unsafe_allow_html=True)
     else:
         setor = st.selectbox("Setor", sorted(idx["setor"].unique().tolist()))
         d = idx[idx["setor"] == setor].sort_values("score", ascending=False)
@@ -712,27 +951,75 @@ elif pagina == "Inteligência ambiental":
 # 5. Energia
 # --------------------------------------------------------------------------
 elif pagina == "Energia":
-    st.title("Energia — EAR/ENA por subsistema (ONS)")
+    st.markdown(ui.secao("Energia", "EAR/ENA por subsistema do SIN — ONS Dados Abertos"),
+                unsafe_allow_html=True)
     st.caption("Fonte: ONS Dados Abertos (CC-BY). Subsistemas NE, N, SE, S do SIN. "
                "EAR/ENA não medem apagão e não devem ser copiadas para regiões do IBGE.")
     ear = tabela("energia_ear_dia")
     ena = tabela("energia_ena_dia")
     if ear.empty:
-        st.warning("Sem dados de energia. Rode `python scripts/coletar.py ons`.")
+        st.markdown(ui.estado_vazio("◌", "Sem dados de energia",
+                                    "Rode `python scripts/coletar.py ons`."),
+                    unsafe_allow_html=True)
         st.stop()
     ear["data"] = pd.to_datetime(ear["data"])
-    fig = px.line(ear.sort_values("data"), x="data", y="ear_percentual", color="subsistema",
-                  title="Energia Armazenada (EAR) — % por subsistema")
-    fig.update_layout(template="plotly_dark", height=420)
+    ult = ear.sort_values("data").groupby("subsistema").tail(1)
+
+    # ---- Gauge de EAR por subsistema (leitura imediata) -------------------
+    st.markdown(ui.secao("Energia Armazenada (EAR)", "última observação por subsistema — %"),
+                unsafe_allow_html=True)
+    ordem = ["SE", "S", "N", "NE"]
+    subs = [s_ for s_ in ordem if s_ in set(ult["subsistema"])] + \
+        [s_ for s_ in ult["subsistema"].unique() if s_ not in ordem]
+    cols = st.columns(min(4, len(subs)))
+    for i, sub in enumerate(subs):
+        row = ult[ult["subsistema"] == sub].iloc[0]
+        v = float(row["ear_percentual"])
+        cor = ui.COR["ok"] if v >= 70 else (ui.COR["atencao"] if v >= 40 else ui.COR["critico"])
+        g = go.Figure(go.Indicator(
+            mode="gauge+number",
+            value=v,
+            number=dict(suffix=" %", font=dict(size=28, color="#ffffff")),
+            gauge=dict(
+                axis=dict(range=[0, 100], tickcolor="#2a4a70",
+                          tickfont=dict(color="#8fa6bd", size=9), dtick=25),
+                bar=dict(color=cor, thickness=0.28),
+                bgcolor="rgba(0,0,0,0)", borderwidth=0,
+                steps=[dict(range=[0, 40], color="rgba(255,77,94,.10)"),
+                       dict(range=[40, 70], color="rgba(255,176,32,.10)"),
+                       dict(range=[70, 100], color="rgba(61,220,151,.10)")],
+                threshold=dict(line=dict(color="#e8f0fa", width=1), thickness=0.75, value=v),
+            ),
+            domain=dict(x=[0, 1], y=[0, 1]),
+        ))
+        ui.layout_noc(g, altura=210)
+        g.update_layout(margin=dict(l=18, r=18, t=34, b=6),
+                        title=dict(text=f"<span style='color:#e8f0fa;font-size:13px;font-weight:700'>"
+                                        f"{row['subsistema_nome']} ({row['subsistema']})</span>",
+                                   x=0.5, xanchor="center", y=0.98, yanchor="top",
+                                   font=dict(size=13)))
+        cols[i % len(cols)].plotly_chart(g, width="stretch")
+    st.caption(f"Referência: {str(ult['data'].max())[:10]} · ONS. Faixas visuais: "
+               "verde ≥ 70%, âmbar 40–70%, vermelho < 40% (leitura visual, não é alerta oficial).")
+
+    # ---- Séries ----------------------------------------------------------
+    fig = px.line(ear.sort_values("data"), x="data", y="ear_percentual", color="subsistema")
+    ui.layout_noc(fig, altura=420,
+                  titulo="Energia Armazenada (EAR) — % por subsistema",
+                  subtitulo="ONS Dados Abertos · série diária",
+                  xaxis_title="Data", yaxis_title="EAR (% do máximo)")
     st.plotly_chart(fig, width="stretch")
     if not ena.empty:
         ena["data"] = pd.to_datetime(ena["data"])
-        fig2 = px.line(ena.sort_values("data"), x="data", y="ena_bruta_pct_mlt", color="subsistema",
-                       title="Energia Natural Afluente (ENA) — % da MLT")
-        fig2.update_layout(template="plotly_dark", height=420)
+        fig2 = px.line(ena.sort_values("data"), x="data", y="ena_bruta_pct_mlt",
+                       color="subsistema")
+        ui.layout_noc(fig2, altura=420,
+                      titulo="Energia Natural Afluente (ENA) — % da MLT",
+                      subtitulo="quanto a água que chega aos reservatórios representa da média histórica",
+                      xaxis_title="Data", yaxis_title="ENA (% da MLT)")
         st.plotly_chart(fig2, width="stretch")
-    st.subheader("Última observação por subsistema")
-    ult = ear.sort_values("data").groupby("subsistema").tail(1)
+    st.markdown(ui.secao("Última observação por subsistema", "valores em % e MW-mês"),
+                unsafe_allow_html=True)
     num = ["ear_percentual", "ear_mwmes", "ear_max_mwmes"]
     vis = ult[["subsistema", "subsistema_nome", "data"] + num].copy()
     vis[num] = vis[num].astype(float).round(1)
@@ -743,28 +1030,70 @@ elif pagina == "Energia":
 # 6. Centro de incidentes
 # --------------------------------------------------------------------------
 elif pagina == "Centro de incidentes":
-    st.title("Centro de incidentes")
+    st.markdown(ui.secao("Centro de incidentes", "técnicos e ambientais, separados"),
+                unsafe_allow_html=True)
     st.caption("Incidentes técnicos (infraestrutura de dados) separados de observações ambientais. "
                "Incidente ambiental é episódio observado, não desastre confirmado.")
     incd = tabela("incidentes")
     if incd.empty:
-        st.success("Nenhum incidente aberto no período.")
+        st.markdown(ui.estado_vazio("✓", "Nenhum incidente aberto no período",
+                                    "Sem incidentes técnicos ou ambientais registrados."),
+                    unsafe_allow_html=True)
     else:
+        tec = incd[incd["categoria"] == "tecnico"]
+        amb_i = incd[incd["categoria"] == "ambiental"]
+        k = st.columns(3)
+        k[0].markdown(ui.kpi("Incidentes técnicos", str(len(tec)),
+                             contexto="falha de coleta/qualidade — problema do sistema",
+                             selo_html=ui.selo_status("INFO", ui.COR["frio"])),
+                      unsafe_allow_html=True)
+        k[1].markdown(ui.kpi("Episódios ambientais", str(len(amb_i)),
+                             contexto="observação do mundo (ex.: seca SPI-3)",
+                             selo_html=ui.selo_status("OBSERVADO", ui.COR["quente"])),
+                      unsafe_allow_html=True)
+        k[2].markdown(ui.kpi("Total de registros", str(len(incd)),
+                             contexto="incidentes + episódios observados"),
+                      unsafe_allow_html=True)
         cat = st.radio("Categoria", ["Todos", "tecnico", "ambiental"], horizontal=True)
         d = incd if cat == "Todos" else incd[incd["categoria"] == cat]
-        st.dataframe(d[["id", "categoria", "tipo", "escopo", "severidade", "status",
-                        "detectado_em", "descricao"]], width="stretch", hide_index=True)
-        st.caption("Severidades: INFO, BAIXA, MEDIA, ALTA, CRITICA. Definições em docs/operacao.md.")
-    st.subheader("Incidentes ambientais observados (seca — SPI-3, CHIRPS)")
+        if d.empty:
+            st.markdown(ui.estado_vazio("◌", "Nenhum registro nesta categoria",
+                                        "Troque o filtro de categoria."),
+                        unsafe_allow_html=True)
+        else:
+            for _, row in d.sort_values("detectado_em", ascending=False).head(12).iterrows():
+                cor = ui.COR["critico"] if str(row.get("severidade")) in ("CRITICA", "ALTA") else (
+                    ui.COR["atencao"] if str(row.get("severidade")) == "MEDIA" else ui.COR["frio"])
+                st.markdown(
+                    f'<div class="noc-alert" style="border-left-color:{cor}">'
+                    f'<div class="noc-alert-h">'
+                    f'{ui.selo_status(str(row.get("severidade")), cor)}'
+                    f'{ui.selo_status(str(row.get("status")), ui.COR["neutro"])}'
+                    f'<span class="noc-alert-t">{ui._esc(row.get("tipo"))} · '
+                    f'{ui._esc(row.get("escopo"))}</span></div>'
+                    f'<div class="noc-alert-d">{ui._esc(row.get("descricao"))}</div>'
+                    f'<div class="noc-alert-m">detectado em {str(row.get("detectado_em"))[:16]}'
+                    + (f' · encerrado em {str(row.get("encerrado_em"))[:16]}'
+                       if row.get("encerrado_em") and str(row.get("encerrado_em")) != "nan" else "")
+                    + '</div></div>', unsafe_allow_html=True)
+            st.dataframe(d[["id", "categoria", "tipo", "escopo", "severidade", "status",
+                            "detectado_em", "descricao"]], width="stretch", hide_index=True)
+            st.caption("Severidades: INFO, BAIXA, MEDIA, ALTA, CRITICA. Definições em docs/operacao.md.")
+    st.markdown(ui.secao("Incidentes ambientais observados (seca — SPI-3, CHIRPS)",
+                         "histerese: entra com SPI-3 ≤ −1,0 e recupera com SPI-3 > −0,5"),
+                unsafe_allow_html=True)
     amb = incd[incd["categoria"] == "ambiental"] if not incd.empty else pd.DataFrame()
     if amb.empty:
-        st.info("Nenhum episódio de seca (SPI-3 ≤ −1) registrado no histórico recente.")
+        st.markdown(ui.estado_vazio("◌", "Nenhum episódio de seca (SPI-3 ≤ −1) registrado",
+                                    "Sem episódios no histórico recente."),
+                    unsafe_allow_html=True)
     else:
         st.dataframe(amb[["id", "tipo", "escopo", "severidade", "status", "detectado_em",
                           "encerrado_em", "descricao"]], width="stretch", hide_index=True)
         st.caption("Histerese: entra com SPI-3 ≤ −1,0 e recupera com SPI-3 > −0,5. Episódio "
                    "observado, não desastre confirmado. Fonte: CHIRPS v3.0.")
-    st.subheader("Incidentes ambientais observados (fogo)")
+    st.markdown(ui.secao("Incidentes ambientais observados (fogo)", "focos de calor do INPE"),
+                unsafe_allow_html=True)
     fogo = tabela("fogo_dia")
     if not fogo.empty:
         if "parcial" not in fogo.columns:
@@ -776,7 +1105,9 @@ elif pagina == "Centro de incidentes":
                     f"({', '.join(sorted(parciais['data'].astype(str).unique()))}) — arquivo do dia em "
                     "andamento no INPE, não comparável com dia completo.")
         if completos.empty:
-            st.info("Nenhum dia completo de focos disponível para ranking.")
+            st.markdown(ui.estado_vazio("◌", "Nenhum dia completo de focos disponível",
+                                        "Ranking exige dias completos do INPE."),
+                        unsafe_allow_html=True)
         else:
             d = completos.sort_values("focos", ascending=False).head(10)
             st.dataframe(d[["data", "estado", "bioma", "focos", "satelites_referencia"]],
@@ -788,27 +1119,57 @@ elif pagina == "Centro de incidentes":
 # 7. Observabilidade dos dados
 # --------------------------------------------------------------------------
 elif pagina == "Observabilidade dos dados":
-    st.title("Observabilidade dos dados (NOC)")
-    saude = tabela("saude_fontes")
+    st.markdown(ui.secao("Observabilidade dos dados", "saúde, frescor e execuções de coleta"),
+                unsafe_allow_html=True)
+    saude = _saude_fontes()
     if saude.empty:
-        st.warning("Sem dados de saúde. Rode `python scripts/reconstruir.py`.")
+        st.markdown(ui.estado_vazio("◌", "Sem dados de saúde",
+                                    "Rode `python scripts/reconstruir.py`."),
+                    unsafe_allow_html=True)
         st.stop()
     st.caption("Quatro datas separadas: referência (período do dado), fim do período, "
                "publicação esperada (fim + defasagem da fonte) e última coleta bem-sucedida. "
                "O atraso é medido desde a publicação esperada.")
+    ok = int((saude["estado"] == "SAUDAVEL").sum())
+    k = st.columns(3)
+    k[0].markdown(ui.kpi("Fontes monitoradas", str(len(saude)),
+                         contexto="cada fonte com cadência e tolerância próprias"),
+                  unsafe_allow_html=True)
+    k[1].markdown(ui.kpi("Fontes saudáveis", f"{ok}/{len(saude)}",
+                         contexto="atraso dentro da tolerância da cadência",
+                         selo_html=ui.selo_status("SAUDAVEL" if ok == len(saude) else "ATENÇÃO",
+                                                  ui.COR["ok"] if ok == len(saude) else ui.COR["atencao"]),
+                         cor=ui.COR["ok"] if ok == len(saude) else ui.COR["atencao"]),
+                  unsafe_allow_html=True)
+    k[2].markdown(ui.kpi("Fontes em atenção", str(len(saude) - ok),
+                         contexto="ATRASADO, DEGRADADO ou INDISPONIVEL",
+                         selo_html=ui.selo_status("ATENÇÃO" if ok < len(saude) else "OK",
+                                                  ui.COR["atencao"] if ok < len(saude) else ui.COR["ok"]),
+                         cor=ui.COR["atencao"] if ok < len(saude) else ui.COR["ok"]),
+                  unsafe_allow_html=True)
     for _, row in saude.iterrows():
-        c = st.columns([2, 1, 2, 2, 2, 1])
-        c[0].markdown(f"**{row['fonte']}**")
-        c[1].markdown(badge(row["estado"], COR_ESTADO.get(row["estado"], "#495057")), unsafe_allow_html=True)
-        c[2].caption(f"ref.: {row.get('referencia', 'n/d')}")
-        c[3].caption(f"fim: {row.get('fim_periodo', 'n/d')} · pub. esperada: {row.get('publicacao_esperada', 'n/d')}")
-        c[4].caption(f"última coleta: {str(row.get('ultima_coleta_utc', 'n/d'))[:16]}")
-        c[5].caption(_texto_atraso(row))
-    st.subheader("Execuções do pipeline")
+        cor = COR_ESTADO.get(row["estado"], ui.COR["neutro"])
+        st.markdown(
+            f'<div class="noc-card" style="border-left:3px solid {cor};margin-bottom:8px">'
+            f'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;'
+            f'align-items:center">'
+            f'<span style="font-weight:700;color:#fff">{ui._esc(row["fonte"])}</span>'
+            f'{ui.selo_status(row["estado"], cor)}</div>'
+            f'<div class="noc-kpi-ctx">ref.: {ui._esc(row.get("referencia", "n/d"))} · '
+            f'fim: {ui._esc(row.get("fim_periodo", "n/d"))} · pub. esperada: '
+            f'{ui._esc(row.get("publicacao_esperada", "n/d"))} · última coleta: '
+            f'{ui._esc(str(row.get("ultima_coleta_utc", "n/d"))[:16])} · '
+            f'{ui._esc(_texto_atraso(row))}</div></div>', unsafe_allow_html=True)
+    st.markdown(ui.secao("Execuções do pipeline", "últimas 50 execuções registradas"),
+                unsafe_allow_html=True)
     ex = tabela("execucoes_pipeline")
     if not ex.empty:
         st.dataframe(ex.sort_values("inicio_utc", ascending=False).head(50),
                      width="stretch", hide_index=True)
+    else:
+        st.markdown(ui.estado_vazio("◌", "Sem execuções registradas",
+                                    "O manifesto de execuções aparece após a primeira coleta."),
+                    unsafe_allow_html=True)
     st.caption("Cada execução do GitHub Actions é persistida porque o runner é efêmero. "
                "Cron não é SLA. Estados calculados por cadência esperada de cada fonte.")
 
@@ -816,38 +1177,82 @@ elif pagina == "Observabilidade dos dados":
 # 8. Laboratório ML
 # --------------------------------------------------------------------------
 elif pagina == "Laboratório ML":
-    st.title("Laboratório ML — experimentos avaliados")
+    st.markdown(ui.secao("Laboratório ML", "experimentos avaliados — baseline primeiro"),
+                unsafe_allow_html=True)
     st.caption("Baseline primeiro. Modelo só entra se vencer baseline em backtest cronológico. "
                "Resultado negativo é publicado como resultado.")
     cor = tabela("correlacao_defasagem_longa")
     if cor.empty:
         cor = tabela("correlacao_defasagem")
     if cor.empty:
-        st.info("Sem tabela de correlação. Requer série mensal suficiente (CHIRPS ou arquivo longo).")
+        st.markdown(ui.estado_vazio("◌", "Sem tabela de correlação",
+                                    "Requer série mensal suficiente (CHIRPS ou arquivo longo)."),
+                    unsafe_allow_html=True)
     else:
         cid_ok = cor[cor["n_suficiente"] == True]["cidade"].unique().tolist()  # noqa: E712
         if cid_ok:
             sel = st.selectbox("Cidade", cid_ok)
             d = cor[cor["cidade"] == sel].sort_values("lag")
+            figc = px.bar(d, x="lag", y="r", color="r",
+                          color_continuous_scale=[[0, "#4da3ff"], [0.5, "#1b4b6b"],
+                                                  [1, "#ff5a2b"]])
+            ui.layout_noc(figc, altura=300,
+                          titulo=f"Correlação ENSO × chuva — {sel}",
+                          subtitulo="r de Pearson por defasagem (meses) · exploração, não causalidade",
+                          xaxis_title="Defasagem (meses)", yaxis_title="r")
+            st.plotly_chart(figc, width="stretch")
             st.dataframe(d[["lag", "r", "n", "p"]].round(3), width="stretch", hide_index=True)
             st.caption("Correlação de Pearson com remoção da média mensal (sazonalidade). "
                        "Exploração; não é causalidade. Defasagem em meses (ENSO em t × clima em t+lag), "
-               "somente em meses consecutivos (lacuna não vira defasagem errada).")
+                       "somente em meses consecutivos (lacuna não vira defasagem errada).")
         else:
-            st.info("Nenhuma cidade com série mensal suficiente (n≥24) para correlação com defasagem. "
-                "A série longa vem do CHIRPS v3.0 (1997–2026) e só usa meses consecutivos.")
-    st.subheader("Modelos e métricas (backtest cronológico)")
+            st.markdown(ui.estado_vazio("◌", "Nenhuma cidade com série mensal suficiente (n≥24)",
+                                        "A série longa vem do CHIRPS v3.0 (1997–2026) e só usa "
+                                        "meses consecutivos."), unsafe_allow_html=True)
+    st.markdown(ui.secao("Modelos e métricas", "backtest cronológico sem vazamento de futuro"),
+                unsafe_allow_html=True)
     resumo_ml = tabela("modelos_resumo")
     met = tabela("modelos_metricas")
     if resumo_ml.empty or met.empty:
-        st.info("Nenhum modelo avaliado ainda. Rode `python scripts/reconstruir.py` após a coleta CHIRPS.")
+        st.markdown(ui.estado_vazio("◌", "Nenhum modelo avaliado ainda",
+                                    "Rode `python scripts/reconstruir.py` após a coleta CHIRPS."),
+                    unsafe_allow_html=True)
     else:
         r0 = resumo_ml.iloc[0]
-        c = st.columns(4)
-        c[0].metric("Modelo", str(r0["modelo"]))
-        c[1].metric("Baseline", str(r0["baseline"]))
-        c[2].metric("MAE médio (baseline)", f"{r0['mae_medio_baseline']:.1f} mm")
-        c[3].metric("MAE médio (modelo)", f"{r0['mae_medio_modelo']:.1f} mm")
+        k = st.columns(4)
+        k[0].markdown(ui.kpi("Modelo", str(r0["modelo"]).replace("_", " "), texto=True,
+                             contexto="experimento — não promovido a produto",
+                             selo_html=ui.selo_status(str(r0["status"]), ui.COR["atencao"])),
+                      unsafe_allow_html=True)
+        k[1].markdown(ui.kpi("Baseline", str(r0["baseline"]).replace("_", " "), texto=True,
+                             contexto="climatologia expansiva do treino"),
+                      unsafe_allow_html=True)
+        k[2].markdown(ui.kpi("MAE médio (baseline)", f"{r0['mae_medio_baseline']:.1f}",
+                             unidade="mm", contexto="erro absoluto médio"),
+                      unsafe_allow_html=True)
+        k[3].markdown(ui.kpi("MAE médio (modelo)", f"{r0['mae_medio_modelo']:.1f}",
+                             unidade="mm",
+                             contexto=f"ganho {r0.get('ganho_mae_pct', 0):+.1f}% · "
+                                      f"{r0['venceram']}/{r0['cidades']} cidades",
+                             selo_html=ui.selo_status("MARGINAL", ui.COR["atencao"])),
+                      unsafe_allow_html=True)
+        figm = go.Figure()
+        figm.add_trace(go.Bar(name="Baseline", x=["Baseline", "Modelo"],
+                              y=[float(r0["mae_medio_baseline"]), float(r0["mae_medio_modelo"])],
+                              marker_color=[ui.COR["frio"], ui.COR["quente"]],
+                              text=[f"{float(r0['mae_medio_baseline']):.1f} mm",
+                                    f"{float(r0['mae_medio_modelo']):.1f} mm"],
+                              textposition="outside", textfont=dict(color="#e8f0fa"),
+                              width=[0.5, 0.5],
+                              hovertemplate="%{x} · MAE %{y:.1f} mm<extra></extra>"))
+        ui.layout_noc(figm, altura=280,
+                      titulo="Modelo vs baseline — MAE médio (mm)",
+                      subtitulo="quanto menor, melhor · diferença de ~0,5% = marginal",
+                      yaxis_title="MAE (mm)")
+        figm.update_layout(showlegend=False,
+                           yaxis=dict(range=[0, max(float(r0["mae_medio_baseline"]),
+                                                    float(r0["mae_medio_modelo"])) * 1.18]))
+        st.plotly_chart(figm, width="stretch")
         st.caption(f"Cidades que venceram o baseline: {r0['venceram']}/{r0['cidades']} · "
                    f"ganho médio de MAE: {r0.get('ganho_mae_pct', 0):+.1f}% · "
                    f"status: {r0['status']} · avaliado em {r0['data_avaliacao']}. "
@@ -856,25 +1261,37 @@ elif pagina == "Laboratório ML":
         st.dataframe(met[["cidade", "n_treino", "n_teste", "mae_baseline", "mae_modelo",
                           "r2_baseline", "r2_modelo", "venceu_baseline", "status"]],
                      width="stretch", hide_index=True)
-        st.caption("Ganho marginal (~0,5% de MAE) e R² perto de zero: o modelo é **experimento**, NÃO "
-                   "promovido a produto. Só viraria produto se vencesse o baseline com margem clara. "
-                   "Resultado negativo é publicado como resultado. Sem vazamento de futuro: previsão de "
-                   "t+1 usa apenas o RONI já publicado no fim do mês t.")
-    st.subheader("SPI-3/6/12 e anomalia mensal (CHIRPS v3.0, 1997–2026)")
+        st.markdown(ui.card(
+            '<div class="noc-kpi-label">Limitação honesta</div>'
+            '<div class="noc-kpi-ctx">Ganho marginal (~0,5% de MAE) e R² perto de zero: o modelo é '
+            '<b>experimento</b>, NÃO promovido a produto. Só viraria produto se vencesse o baseline '
+            'com margem clara. Resultado negativo é publicado como resultado. Sem vazamento de futuro: '
+            'previsão de t+1 usa apenas o RONI já publicado no fim do mês t.</div>'),
+            unsafe_allow_html=True)
+    st.markdown(ui.secao("SPI-3/6/12 e anomalia mensal",
+                         "CHIRPS v3.0, 1997–2026 — SPI Experimental"),
+                unsafe_allow_html=True)
     spi = tabela("chuva_mensal_spi")
     if spi.empty:
-        st.info("Sem série longa CHIRPS. Rode `python scripts/coletar.py chirps`.")
+        st.markdown(ui.estado_vazio("◌", "Sem série longa CHIRPS",
+                                    "Rode `python scripts/coletar.py chirps`."),
+                    unsafe_allow_html=True)
     else:
         cid_spi = st.selectbox("Cidade (SPI)", sorted(spi["cidade"].unique().tolist()), key="spi_cid")
         dspi = spi[spi["cidade"] == cid_spi].sort_values("referencia")
         fig = go.Figure()
-        for col, nome in (("spi3", "SPI-3"), ("spi6", "SPI-6"), ("spi12", "SPI-12")):
+        for col, nome, cor_l in (("spi3", "SPI-3", ui.COR["quente"]),
+                                 ("spi6", "SPI-6", ui.COR["frio"]),
+                                 ("spi12", "SPI-12", ui.COR["frio2"])):
             if col in dspi.columns:
-                fig.add_trace(go.Scatter(x=dspi["referencia"], y=dspi[col], name=nome))
+                fig.add_trace(go.Scatter(x=dspi["referencia"], y=dspi[col], name=nome,
+                                         line=dict(color=cor_l, width=1.6)))
         fig.add_hline(y=0, line_color="#868e96")
-        fig.add_hline(y=-1, line_dash="dash", line_color="#d9480f")
-        fig.update_layout(template="plotly_dark", height=380,
-                          title="SPI Experimental — seca meteorológica (Gamma por mês final, Normal(0,1))")
+        fig.add_hline(y=-1, line_dash="dash", line_color=ui.COR["quente"])
+        ui.layout_noc(fig, altura=380,
+                      titulo="SPI Experimental — seca meteorológica",
+                      subtitulo="Gamma por mês final, Normal(0,1) · linha tracejada = −1 (seca moderada)",
+                      xaxis_title="Mês", yaxis_title="SPI")
         st.plotly_chart(fig, width="stretch")
         u = dspi.iloc[-1]
         st.caption(f"Último mês {u['referencia']}: chuva {u['chuva_mensal_mm']:.1f} mm · "
@@ -888,6 +1305,53 @@ elif pagina == "Laboratório ML":
         st.caption("Climatologia por escala: a anomalia de 3/6/12 meses usa a climatologia do "
                    "ACUMULADO do mesmo mês final (colunas climatologia_3m/6m/12m), nunca a mensal "
                    "multiplicada. Janelas sem base histórica suficiente ficam vazias.")
+
+# --------------------------------------------------------------------------
+# 9. Metodologia e fontes
+# --------------------------------------------------------------------------
+elif pagina == "Metodologia e fontes":
+    st.markdown(ui.secao("Metodologia e fontes", "como cada número é calculado e de onde vem"),
+                unsafe_allow_html=True)
+    st.markdown("""
+**Pulso El Niño** é um observatório público e experimental. Cada número tem fonte, data,
+método e estado de saúde da coleta.
+
+### Fontes (ver docs/fontes.md para o registro completo)
+| Fonte | Uso | Tipo de dado | Licença |
+|---|---|---|---|
+| NOAA/CPC | RONI, ONI, semanal Niño | índice oficial | domínio público |
+| Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
+| ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
+| INPE Queimadas | focos de calor (só dias completos) | satélite (pixel quente) | atribuição INPE |
+| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI Experimental) | satélite + estações | CC BY 4.0 |
+
+### Métodos
+- **Classificação ENSO:** limiar ±0,5 °C por 5 sobreposições consecutivas (regra NOAA).
+- **Anomalia:** valor − climatologia do mês do ano (sazonalidade sempre considerada).
+- **Z robusto:** (x − mediana) / (1,4826 × MAD); MAD zero → não calculado.
+- **Percentil histórico:** empírico, local, por estação do ano.
+- **SPI-3/6/12 (experimental):** CHIRPS v3.0 (1997–2026), Gamma de 2 parâmetros ajustada
+  SEPARADAMENTE por mês final do acumulado, amostra mínima de 20 anos por mês, correção de
+  Thom para zeros. **Não validado contra o produto do CHC** → tratado como índice
+  SPI Experimental, não oficial.
+- **Correlação com defasagem:** Pearson com remoção da média mensal, só em meses
+  consecutivos; exploração, não causalidade.
+- **ML:** backtest rolling-origin; RONI usado = último já publicado na data de origem
+  (defasagem real de publicação), features padronizadas no treino, baseline = climatologia
+  1991–2020. Resultado atual: ganho marginal (~0,5% MAE) → experimento, não promovido.
+- **Índice experimental:** média ponderada de componentes normalizados 0–100, cobertura ≥ 80%
+  e essenciais presentes; senão "dados insuficientes". Faixas heurísticas, não oficiais.
+
+### Limites
+- Projeto experimental de portfólio. **Não é alerta oficial.**
+- Correlação não demonstra causalidade.
+- EAR/ENA não medem apagão. Foco de calor não é incêndio confirmado.
+- Cidades-sentinela não representam a região inteira.
+- Dados da NOAA são revisáveis; revisões são preservadas no bruto (hash + manifesto).
+- Sistema funciona sem LLM e sem chave.
+""")
+    st.caption("Órgãos oficiais: NOAA/CPC · CPTEC/INPE · INMET · CEMADEN · Defesa Civil · ONS")
+    rodape()
 
 # --------------------------------------------------------------------------
 # 9. Metodologia e fontes

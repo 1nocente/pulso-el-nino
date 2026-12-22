@@ -50,11 +50,56 @@ def test_pagina_brasil_agora_mostra_secoes_e_badges():
     at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=180)
     at.run()
     at.sidebar.radio[0].set_value("Brasil agora").run()
-    subs = [s.value for s in at.subheader]
-    assert "Tempo presente — 15 cidades-sentinela" in subs
-    assert "Alertas oficiais vigentes — INMET" in subs
-    assert "Registros públicos da Defesa Civil (IDAP)" in subs
     html = " ".join(m.value for m in at.markdown)
+    for titulo in ("Tempo presente", "Alertas oficiais vigentes", "Registros públicos da Defesa Civil"):
+        assert titulo in html, titulo
     assert any(t in html for t in ("AO VIVO", "CACHE", "FALLBACK", "DESATUALIZADO"))
     assert len(at.expander) >= 1 or "Sem avisos vigentes na fonte oficial" in " ".join(
         i.value for i in at.info)
+
+
+# --- Sistema visual (redesign NOC) -----------------------------------------
+def test_ui_tema_e_paleta_unica():
+    from pulso import ui_tema as ui
+    for chave in ("fundo", "superficie", "borda", "texto", "quente", "frio", "ok", "atencao", "critico"):
+        assert chave in ui.COR, chave
+    # semáforo coerente: ok/atencao/critico existem nos estados e nos frescores
+    assert ui.COR_ESTADO["SAUDAVEL"] == ui.COR["ok"]
+    assert ui.COR_ESTADO["ATRASADO"] == ui.COR["atencao"]
+    assert ui.COR_ESTADO["DEGRADADO"] == ui.COR["critico"]
+    assert ui.COR_FRESCOR["FALLBACK"] == ui.COR["atencao"]
+    # DADOS_INSUFICIENTES nunca é verde
+    assert ui.COR_RISCO["DADOS_INSUFICIENTES"] != ui.COR["ok"]
+
+
+def test_css_unico_e_componentes_reutilizaveis():
+    from pulso import ui_tema as ui
+    css = ui.css()
+    assert css.count("<style") == 1 and css.count("</style>") == 1
+    assert ".noc-hero" in css and ".noc-kpi-value" in css and ".badge" in css
+    assert "@media (max-width: 820px)" in css
+    # os componentes devolvem HTML com as classes do tema
+    assert "noc-kpi-value" in ui.kpi("Rótulo", "1.0", unidade="°C", contexto="ctx")
+    assert "badge" in ui.selo("OK", "#3ddc97")
+    assert "noc-empty" in ui.estado_vazio("◌", "Sem dado", "explica")
+    assert "noc-section" in ui.secao("Título", "sub")
+
+
+def test_selo_nao_depende_so_da_cor():
+    from pulso import ui_tema as ui
+    for estado in ("SAUDAVEL", "ATRASADO", "DEGRADADO", "DADOS_INSUFICIENTES"):
+        html = ui.selo_status(estado, "#123456")
+        assert estado.replace("_", " ") in html
+        assert "aria-hidden" in html  # ícone + texto, cor nunca é o único sinal
+
+
+def test_tema_oficial_configurado():
+    cfg = (RAIZ / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+    assert 'base = "dark"' in cfg
+    assert 'backgroundColor = "#07111f"' in cfg
+    assert "primaryColor" in cfg
+
+
+def test_app_usa_um_unico_bloco_de_estilo():
+    assert APP.count("st.markdown(ui.css()") == 1
+    assert "<style>" not in APP.split("ui.css()")[1]

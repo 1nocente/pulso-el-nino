@@ -119,11 +119,15 @@ def test_tolerancia_do_inmet_e_cinco_minutos():
 
 # --- página no app ----------------------------------------------------------
 def test_pagina_brasil_agora_existe_no_app():
+    from pulso import ui_tema as ui
     assert '"Brasil agora"' in APP
-    for termo in ("AO_VIVO", "DESATUALIZADO", "FALLBACK", "Registros públicos da Defesa Civil (IDAP)",
+    # textos/estados que vivem no app + no sistema visual (paleta única)
+    juntos = APP + ui.CSS + repr(ui.COR_FRESCOR)
+    for termo in ("AO_VIVO", "DESATUALIZADO", "FALLBACK", "Registros públicos da Defesa Civil",
                   "Sem avisos vigentes na fonte oficial", "interceptação direta de sinal de celular",
                   "bloco `current`", "ttl=120", "TIMEOUT_REDE_S", "urllib.request"):
-        assert termo in APP, termo
+        assert termo in juntos, termo
+    assert "IDAP" in APP
 
 
 def test_app_tem_dez_paginas():

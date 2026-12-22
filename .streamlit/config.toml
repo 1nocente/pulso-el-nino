@@ -1,0 +1,16 @@
+# Tema oficial do Streamlit — identidade visual do Pulso El Niño (NOC do clima e da energia).
+# Paleta derivada do banner (docs/assets/banner.webp): azul-marinho escuro, laranja de calor,
+# ciano de monitoramento. O CSS complementar fica em src/pulso/ui_tema.py (um único bloco).
+[theme]
+base = "dark"
+primaryColor = "#ff6b35"
+backgroundColor = "#07111f"
+secondaryBackgroundColor = "#0f1e33"
+textColor = "#e8f0fa"
+font = "sans serif"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

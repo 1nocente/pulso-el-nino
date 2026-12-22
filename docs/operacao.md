@@ -200,3 +200,26 @@ partir de histórico. Índice mensal nunca é apresentado como métrica "ao vivo
 - IDAP: seção própria; sem endpoint público validado, o estado é vazio explícito (nada
   inventado). Quando houver canal validado, mostra o canal informado pela fonte (Cell
   Broadcast, SMS...) e deixa claro que é cadastro oficial, não interceptação de sinal.
+
+## Sistema visual do dashboard (redesign NOC)
+
+Tema escuro oficial em `.streamlit/config.toml` (azul-marinho `#07111f`, superfícies `#0f1e33`,
+laranja `#ff5a2b` para calor/El Niño, ciano `#35c8ff` para monitoramento) e **um único bloco de
+CSS** em `src/pulso/ui_tema.py` (`ui_tema.css()`), aplicado uma vez no topo do `app.py`.
+
+Componentes reutilizáveis (em `ui_tema.py`): `kpi()` (card de KPI), `selo()` / `selo_status()`
+(selos de status com ícone + texto), `secao()` (cabeçalho de seção), `estado_vazio()` (card de
+estado vazio/erro), `layout_noc()` (tema Plotly aplicado a qualquer figura) e `banner_data_uri()`
+(banner WebP embutido em base64 — não depende de rede; nada de imagem externa).
+
+Regras do redesign:
+
+- o redesign é **só moldura**: nenhum cálculo, número, fonte ou regra de frescor foi alterado;
+- `COR_FASE`, `COR_ESTADO`, `COR_RISCO` e `COR_FRESCOR` vêm de `ui_tema` (paleta única);
+- selos e cores seguem o mesmo semáforo em todas as páginas: verde ok/atualizado, âmbar atenção,
+  vermelho crítico; `DADOS_INSUFICIENTES` é cinza e nunca verde;
+- cor nunca é o único sinal: todo selo leva texto (e um ícone discreto);
+- o CSS usa seletor `.noc-hero.pulso-hero` para não colidir com regras nativas do Streamlit;
+- `ui_tema.VERSION` entra no `<style id="pulso-css-N">` como cache-busting entre deploys;
+- gráficos Plotly: fundo transparente, grade discreta, fonte do sistema (sem fonte externa paga);
+- mapa do Brasil com `zoom=3.4` e centro `(-15, -52)` nas duas páginas com mapa.
