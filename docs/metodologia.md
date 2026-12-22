@@ -1,0 +1,95 @@
+# Metodologia — Pulso El Niño
+
+Documento da metodologia científica. Cada indicador tem método, unidade,
+período de referência e limitações declarados. **Associação não é causalidade.**
+**Não é alerta oficial.**
+
+## 1. Classificação ENSO (NOAA/CPC)
+
+- **RONI** é o índice oficial atual da NOAA (anomalia relativa de SST no Niño 3.4).
+- **ONI** é complementar histórico (anomalia com base de 30 anos).
+- **Regra de episódio:** ±0,5 °C por **5 sobreposições consecutivas** (regra oficial
+  da NOAA/CPC). RONI aplica limiar relativo; a mesma regra de 5 sobreposições é usada.
+- Episódios: El Niño (≥ +0,5 °C), La Niña (≤ −0,5 °C), neutro (entre).
+- Índice mensal **não é métrica ao vivo**. A data de publicação e de consulta fica
+  visível. Valores recentes são revisáveis: revisões preservadas no bruto (hash + manifesto).
+
+## 2. Climatologia e anomalias
+
+- Período de referência principal: **1991–2020** quando houver série suficiente.
+  No MVP, a janela do Open-Meteo é curta (~40 dias) → a climatologia é a média
+  **por mês do ano dentro da janela**, e isso é declarado como limitado na tela.
+- Sazonalidade sempre considerada: janeiro não se compara com média anual.
+- Anomalia = valor − climatologia do mês do ano.
+- **Z robusto** = (x − mediana) / (1,4826 × MAD). MAD zero ou amostra insuficiente
+  → **não calculado** (NaN), documentado.
+- Chuva: acumulados de 7 e 30 dias; percentis históricos locais (95/99).
+- **Ausente nunca vira zero.** Dia climático no fuso local da cidade.
+
+## 3. SPI (seca meteorológica) — fase posterior
+
+- SPI-3/6/12 com chuva mensal acumulada, ajuste **Gamma** de dois parâmetros,
+  transformação para Normal(0,1), correção de Thom para probabilidade de zero.
+- Implementação didática em `src/pulso/analise.py::spi`; validar contra o produto
+  do Climate Hazards Center antes de publicar.
+- **Pré-requisito:** série longa validada (CHIRPS ou arquivo equivalente). Sem série
+  longa, retorna NaN — nunca inventa SPI com série curta.
+
+## 4. Correlação com defasagem (ENSO × Brasil)
+
+- Pearson entre índice ENSO (mês t) e anomalia climática em t+lag, lag 0–6 meses,
+  **removendo a média mensal** (controle de sazonalidade).
+- Reporta r, n e p-valor; exige **n ≥ 24** para marcar `n_suficiente`.
+- Limitações: amostra pequena e autocorrelação inflam dependência temporal;
+  múltiplos testes não corrigidos → **exploração**, nunca prova causal.
+- No MVP a janela é curta → correlação robusta entra com a série longa (CHIRPS).
+
+## 5. Índice experimental por setor (0–100)
+
+**Não é probabilidade de enchente, incêndio ou apagão.** Indicador heurístico
+descritivo de "quão adversas" estão as condições observadas. Faixas de cor são
+heurísticas, não oficiais. Versão atual: `indice-v1`.
+
+### Especificação (escrita antes do código)
+
+| Setor | Componente | Peso | Essencial | Direção adversa | Normalização 0–100 | Cobertura mínima | Justificativa |
+|---|---|---|---|---|---|---|---|
+| `chuva_intensa` | `chuva_diaria_p99` | 0,60 | sim | alta | chuva do dia em [0, p99] da janela | 0,80 | Chuva diária rara é o sinal direto de evento extremo |
+| `chuva_intensa` | `chuva_7d_percentil` | 0,40 | não | alta | acumulado 7d em [min, max] da janela | 0,80 | Persistência de chuva agrava o risco |
+| `seca_calor_fogo` | `chuva_30d_percentil` | 0,40 | sim | baixa (percentil invertido) | percentil 0–100 invertido | 0,80 | Déficit hídrico de 30 dias é o sinal central de seca |
+| `seca_calor_fogo` | `dias_quentes_p95` | 0,30 | não | alta | nº de dias > p95 local em [0, nº dias] | 0,80 | Calor extremo agrava seca e fogo |
+| `seca_calor_fogo` | `focos_fogo_relativos` | 0,30 | não | alta | focos do estado vs. histórico | 0,80 | Fogo é por estado, não por cidade (ausente no escopo cidade) |
+| `hidroenergia` | `ear_percentual_baixo` | 0,50 | sim | baixa | EAR % em [0, 100] | 0,80 | Reservatório baixo é condição hidroenergética adversa |
+| `hidroenergia` | `ena_pct_mlt_baixo` | 0,50 | não | baixa | ENA % MLT em [0, 200] | 0,80 | Afluência baixa em relação à média de longo termo |
+
+### Fórmula
+
+- Score = média ponderada dos componentes válidos, **renormalizada** pelo peso
+  efetivamente usado.
+- Calculado **somente** se cobertura ≥ 80% **e** os componentes essenciais presentes.
+  Abaixo disso → `DADOS_INSUFICIENTES` (nunca verde).
+- Componentes ausentes, cobertura e motivos são sempre exibidos.
+- Faixas heurísticas: 0–25 `BAIXO`, 25–50 `MODERADO`, 50–75 `ELEVADO`, 75–100 `MUITO_ELEVADO`.
+- Mudanças de peso/fórmula → nova versão (`indice-v2`), nunca silenciosa.
+- Pesos iniciais são heurísticos explícitos; evitar dupla contagem; não ajustar
+  parâmetro para "dar bonito".
+
+## 6. Machine Learning — princípios de avaliação
+
+- **Baseline primeiro** (climatologia e persistência). Modelo só vira produto se
+  **vencer o baseline** em backtest **rolling-origin cronológico**.
+- Divisão cronológica treino/validação/teste; sem vazamento de futuro; variável
+  só entra se disponível no momento da previsão.
+- Regressão: MAE, RMSE, R² quando fizer sentido. Classificação: precisão, recall,
+  F1, PR-AUC, matriz de confusão, calibração. Sem meta arbitrária de acurácia.
+- **Resultado negativo é resultado** e é publicado como experimento.
+- Nenhum modelo foi promovido no MVP. Nada é "previsão oficial".
+
+## 7. Limites gerais
+
+- Projeto experimental de portfólio. **Não é alerta oficial** e não substitui
+  NOAA/CPC, CPTEC/INPE, INMET, CEMADEN, Defesa Civil, ONS.
+- EAR/ENA não medem apagão. Foco de calor não é incêndio confirmado nem área queimada.
+- Cidades-sentinela (15, 3 por região) não representam a região inteira.
+- Open-Meteo é reanálise/modelo, não estação oficial.
+- Correlação não demonstra causalidade; evento isolado não é "causado pelo El Niño".

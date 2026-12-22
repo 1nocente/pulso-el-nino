@@ -1,0 +1,107 @@
+# Operação — Pulso El Niño (runbooks NOC)
+
+## Arquitetura
+
+```text
+Fontes oficiais → GitHub Actions (coleta) → snapshots brutos versionados (data/bruto + manifesto)
+→ contratos + testes (pytest) → tabelas tratadas (Parquet em data/tratado)
+→ análise (anomalia, índice, correlação) → Streamlit (app.py) + boletim (data/tratado/boletim_semanal.md)
+Falhas e frescor ─────────────────────────→ saúde das coletas (saude_fontes) + incidentes
+```
+
+- Separado: coleta (`scripts/coletar.py`), validação (`src/pulso/qualidade.py`),
+  transformação/reconstrução (`scripts/reconstruir.py`), análise (`src/pulso/analise.py`,
+  `indice.py`), apresentação (`app.py`). Nenhuma transformação pesada na UI.
+- Publicador serializado: workflows usam `concurrency: publicador-dados` (um escreve por vez).
+- Escrita atômica (tmp + replace) e idempotente (chave natural, `drop_duplicates`).
+- Rodar testes **antes** do commit de dados.
+
+## Comandos
+
+```bash
+pip install -r requirements.txt
+python scripts/coletar.py todas          # coleta todas as fontes (snapshot + tratado + execução)
+python scripts/coletar.py noaa            # só NOAA (RONI/ONI/semanal)
+python scripts/coletar.py open_meteo --sem-historico   # só previsão (economiza chamadas)
+python scripts/reconstruir.py             # snapshots/tratados → derivados + saúde + índice + boletim
+python -m pytest -q                       # testes offline (fixtures reais e malformadas)
+streamlit run app.py                      # dashboard local
+```
+
+## Saúde das fontes (estado NOC)
+
+Estados: `SAUDAVEL`, `ATRASADO`, `DEGRADADO`, `INDISPONIVEL`, `DESCONHECIDO`.
+Calculados por **cadência esperada** (não por um limiar único):
+
+| Fonte | Cadência | Tolerância (dias) | Notas |
+|---|---|---|---|
+| noaa_roni | 31 d | 60 | defasagem típica ~30–60 d |
+| noaa_oni | 31 d | 60 | idem |
+| noaa_semanal | 7 d | 10 | publica com ~3–5 d |
+| open_meteo | 1 d | 8 | reanálise ERA5 ~5 d |
+| ons | 1 d | 3 | publica D+1 |
+| inpe_queimadas | 1 d | 3 | diário |
+
+Regra: atraso ≤ tolerância → `SAUDAVEL`; ≤ 2× → `ATRASADO`; > 2× → `DEGRADADO`;
+sem sucesso recente → `INDISPONIVEL`.
+
+## Severidades
+
+| Severidade | Definição |
+|---|---|
+| `INFO` | atraso ≤ 10% da cadência; sem impacto |
+| `BAIXA` | atraso ≤ 30% da cadência |
+| `MEDIA` | atraso ≤ 60% ou 1 falha de coleta |
+| `ALTA` | atraso ≤ 100% ou 2–3 falhas de coleta |
+| `CRITICA` | atraso > cadência ou > 3 falhas consecutivas |
+
+Fonte mensal atrasada 1 dia é `INFO`, nunca `CRITICA`.
+
+## Incidentes
+
+- **Técnico** (infraestrutura de dados): fonte atrasada/indisponível, pipeline falhou,
+  dado malformado, rejeição acima do limiar, armazenamento perto do limite.
+- **Ambiental** (episódio observado, não desastre confirmado): ex.: chuva extrema.
+  Detectado com **histerese** (`entra`/`sai`), **deduplicação** (um episódio enquanto
+  persiste) e **recuperação** registrada. Exemplo: falha de coleta do INMET é técnico;
+  chuva muito alta medida é ambiental. Nunca confundir.
+
+## Runbook: fonte falhou
+
+1. Ver `data/tratado/execucoes_pipeline.parquet` (status, erro_codigo, erro_resumo).
+2. Rodar `python scripts/coletar.py <fonte>` manualmente (workflow tem `workflow_dispatch`).
+3. Se persistir, o último snapshot válido em `data/bruto/` é preservado; o painel
+   degrada com aviso e não inventa substituto.
+4. Registrar incidente técnico (id, fonte, severidade, detecção, descrição, resolução).
+
+## Runbook: dados revisados pela fonte
+
+- NOAA revisa valores recentes. O snapshot bruto tem hash no `manifesto.jsonl`; a
+  tabela tratada mantém a versão mais recente por chave (revisão preservada no bruto).
+- Não apagar evidências automaticamente.
+
+## Limites internos e custo zero
+
+- Limites internos propostos (não são cotas oficiais): **500 MB de dados** e **1 GB de
+  repositório**. Medir chamadas, duração e armazenamento; revisar antes de exceder.
+- Open-Meteo: ~10.000 chamadas/dia, 5.000/hora, 600/minuto. A coleta diária usa ~30
+  chamadas (15 previsão + 15 arquivo). Muito abaixo do limite.
+- GitHub Actions: gratuito em repo público. Cron **não é SLA**; repositórios com pouca
+  atividade podem ter workflows agendados desativados por inatividade.
+- Streamlit Community Cloud: app público gratuito; **hiberna** após inatividade e acorda
+  ao receber visita. Não é 24/7.
+- Se um serviço sair do gratuito ou estourar cota: degradar com elegância ou adiar a
+  integração; **nunca** ativar plano pago silenciosamente.
+
+## Segurança
+
+- Sem segredo no código; `.env.example` sem valores reais. Segredos só em secrets da
+  plataforma, acesso mínimo, rotação documentada.
+- Coletor não persiste credenciais nem headers sensíveis.
+- Sistema funciona sem LLM e sem chave.
+
+## "Ao vivo" com honestidade
+
+Mostrar instante da observação, da coleta e do processamento, idade do dado e
+cadência esperada. Usar "última observação disponível". Nunca fabricar tempo real a
+partir de histórico. Índice mensal nunca é apresentado como métrica "ao vivo".

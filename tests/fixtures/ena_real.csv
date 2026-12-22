@@ -1,0 +1,6 @@
+id_subsistema;nom_subsistema;ena_data;ena_bruta_regiao_mwmed;ena_bruta_regiao_percentualmlt;ena_armazenavel_regiao_mwmed;ena_armazenavel_regiao_percentualmlt
+NE;NORDESTE;2026-01-01;6105.12;46.3139;6077.95;46.1078
+NE;NORDESTE;2026-12-20;3919.815;42.0051;3890.5;41.691
+N ;NORTE;2026-12-20;4290.277;50.6578;4197.581;49.5632
+SE;SUDESTE;2026-12-20;74415.53800000002;156.4891;40065.673;84.2545
+S ;SUL;2026-12-20;19587.882;255.8083;9355.031;122.1722

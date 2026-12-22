@@ -1,0 +1,129 @@
+# 🌊 Pulso El Niño
+
+**Plataforma brasileira de inteligência climática e monitoramento NOC.**
+
+> ⚠️ **Projeto experimental de portfólio. Não é alerta oficial e não substitui os
+> órgãos competentes** (NOAA/CPC, CPTEC/INPE, INMET, CEMADEN, Defesa Civil, ONS).
+
+Observatório público que acompanha a evolução do ENSO (El Niño, La Niña e
+neutralidade) e seus sinais no Brasil — chuva, seca, calor, fogo e energia — com
+a disciplina de um centro de operações: **cada número tem fonte, data, método e
+estado de saúde da coleta**.
+
+**Pergunta central:** quando o El Niño (ou a La Niña) aperta, o que acontece com o
+clima e a energia do Brasil — e dá para antecipar o risco com evidências?
+
+## O que está funcionando (capacidades reais)
+
+- **Monitor ENSO (Pacífico):** RONI, ONI e anomalias semanais Niño 1+2/3/3.4/4 da
+  NOAA/CPC, com série histórica (1950–presente) e detecção de episódios pela regra
+  oficial (5 sobreposições ≥ ±0,5 °C).
+- **Monitor Brasil:** 15 cidades-sentinela (3 capitais por região), chuva e
+  temperatura (reanálise ERA5 + previsão Open-Meteo), anomalias, percentis, mapa.
+- **Energia:** EAR e ENA diárias por subsistema do SIN (ONS Dados Abertos).
+- **Fogo:** focos de calor diários do INPE (pixel de satélite; **não** é incêndio confirmado).
+- **Observabilidade NOC:** saúde das fontes por cadência esperada
+  (`SAUDAVEL/ATRASADO/DEGRADADO/INDISPONIVEL/DESCONHECIDO`), registro de execuções,
+  incidentes técnicos separados de episódios ambientais.
+- **Índice experimental explicável** por setor (0–100, versionado, com motivos e
+  cobertura; "dados insuficientes" quando faltam componentes — nunca verde).
+- **Boletim semanal determinístico** (template, sem LLM, sem chave).
+- **Dashboard Streamlit** em pt-BR, 9 páginas, lê dados reais tratados.
+
+Nada aqui é número inventado: toda tabela tratada deriva de coletas reais em
+`data/bruto/` (com hash) e `data/tratado/`.
+
+## Arquitetura
+
+```text
+Fontes oficiais → GitHub Actions (coleta) → snapshots brutos versionados
+→ contratos + testes → tabelas tratadas (Parquet) + manifesto de execução
+→ análise (anomalia, índice, correlação) → Streamlit + boletim
+Falhas e frescor ─────────────────────────→ saúde das coletas (NOC)
+```
+
+## Stack (custo zero)
+
+Python 3.12 · pandas · NumPy · SciPy · statsmodels · scikit-learn · PyArrow/Parquet ·
+Streamlit · Plotly · GitHub Actions · Streamlit Community Cloud. Sem chave de API,
+sem cartão, sem LLM obrigatório.
+
+## Fontes (ver `docs/fontes.md`)
+
+| Fonte | Uso | Tipo | Licença |
+|---|---|---|---|
+| NOAA/CPC | RONI, ONI, semanal Niño | índice oficial | domínio público |
+| Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
+| ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
+| INPE Queimadas | focos de calor | satélite (pixel quente) | atribuição INPE |
+
+Fontes condicionais (CHIRPS, INMET, NASA GPM, ERA5-Land, CEMADEN, ANA) só após
+viabilidade documentada — não bloqueiam o MVP.
+
+## Metodologia (resumo; completo em `docs/metodologia.md`)
+
+- **ENSO:** limiar ±0,5 °C por 5 sobreposições consecutivas (regra NOAA). Índice
+  mensal não é "ao vivo".
+- **Anomalia:** valor − climatologia do mês do ano (sazonalidade sempre considerada).
+- **Z robusto:** (x − mediana) / (1,4826 × MAD); MAD zero → não calculado.
+- **SPI-3/6/12:** só com série longa validada (CHIRPS) — fase posterior.
+- **Índice experimental:** média ponderada de componentes normalizados 0–100,
+  cobertura ≥ 80% e essenciais presentes; senão "dados insuficientes".
+- **Correlação com defasagem:** Pearson com remoção da média mensal; exploração, não causalidade.
+
+## Instalação e reprodutibilidade
+
+```bash
+pip install -r requirements.txt
+python scripts/coletar.py todas      # coleta real → data/bruto + data/tratado
+python scripts/reconstruir.py        # derivados + saúde + índice + boletim
+python -m pytest -q                  # testes offline (fixtures reais e malformadas)
+streamlit run app.py                 # dashboard local
+```
+
+Um comando reconstrói os tratados a partir dos snapshots e roda os testes:
+`python scripts/reconstruir.py && python -m pytest -q`.
+
+## Limitações (honestas)
+
+- **Não é alerta oficial.** Correlação não demonstra causalidade.
+- **EAR/ENA não medem apagão.** Foco de calor não é incêndio confirmado nem área queimada.
+- **Cidades-sentinela não representam a região inteira.** Open-Meteo é reanálise/modelo,
+  não estação oficial.
+- **Janela de clima curta (~40 dias)** no MVP: climatologia, percentis e correlação com
+  defasagem são limitados e declarados; SPI e correlação robusta entram com série longa (CHIRPS).
+- **Nenhum modelo preditivo foi promovido.** Baseline primeiro; resultado negativo é publicado.
+- **Cron não é SLA** (GitHub Actions pode atrasar/desativar por inatividade);
+  **Streamlit Community Cloud hiberna** e não é 24/7.
+- Valores recentes da NOAA são revisáveis; revisões preservadas no bruto (hash + manifesto).
+
+## Estrutura do repositório
+
+```text
+pulso-el-nino/
+├── app.py                      # dashboard Streamlit
+├── src/pulso/
+│   ├── fontes/                 # noaa, open_meteo, ons, inpe, http
+│   ├── analise.py              # anomalia, percentis, SPI, correlação, episódios
+│   ├── indice.py               # índice experimental e motivos
+│   ├── qualidade.py            # contratos e saúde das coletas
+│   ├── incidentes.py           # episódios técnicos e ambientais (histerese)
+│   ├── resumo.py               # boletim por template
+│   ├── armazenamento.py        # snapshot + manifesto + Parquet idempotente
+│   └── cidades.py              # 15 cidades-sentinela
+├── scripts/coletar.py          # CLI por fonte
+├── scripts/reconstruir.py      # tratados → derivados + saúde + índice + boletim
+├── data/{bruto,tratado,exemplo}
+├── docs/{fontes,metodologia,decisoes,operacao}.md
+└── tests/ (fixtures reais e malformadas)
+```
+
+## Material de demonstração e LinkedIn
+
+- `docs/linkedin_rascunho.md` — rascunho factual para o Pedro revisar (não publicado).
+- Prints reais: gerar localmente com o dashboard aberto (`streamlit run app.py`) e
+  salvar em `docs/`; o README referencia o link público quando publicado.
+
+## Licença
+
+MIT apenas para o código próprio. Dados seguem a licença de cada fonte, com atribuição.

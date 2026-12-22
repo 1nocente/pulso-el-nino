@@ -1,0 +1,29 @@
+{
+    "titulo": "DicionarioDados_EarPorSubsistema",
+    "dicionario_simplificado": [
+        {
+            "descricao": "Código do Subsistema",
+            "codigo": "id_subsistema"
+        },
+        {
+            "descricao": "Nome da Subsistema",
+            "codigo": "nom_subsistema"
+        },
+        {
+            "descricao": "Dia observado da medida",
+            "codigo": "ear_data"
+        },
+        {
+            "descricao": "Valor de EAR máxima por subsistema na unidade de medida MWmês",
+            "codigo": "ear_max_subsistema"
+        },
+        {
+            "descricao": "Valor de EAR verificada no dia por subsistema na unidade de medida MWmês",
+            "codigo": "ear_verif_subsistema_mwmes"
+        },
+        {
+            "descricao": "Valor de EAR verificada no dia por subsistema na unidade de medida %",
+            "codigo": "ear_verif_subsistema_percentual"
+        }
+    ]
+}

@@ -1,0 +1,54 @@
+# Registro de fontes — Pulso El Niño
+
+Toda fonte é verificada ao vivo antes de integrar (Fase 0). Este documento é a
+fonte da verdade sobre o que está conectado, com amostras reais em
+`data/bruto/` (hash no `manifesto.jsonl`) e fixtures em `tests/fixtures/`.
+
+**Última verificação ao vivo: 2026-12-22 (UTC).** Ambientes de CI podem mudar
+cotas/termos; revalidar ao atualizar dependências.
+
+## Matriz de fontes do MVP
+
+| # | Instituição | Dataset | URL oficial | Tipo de dado | Cobertura | Cadência | Latência observada | Formato | Unidade | Licença/termos | Atribuição | Autenticação | Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | NOAA/CPC | RONI | `https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt` | Índice ENSO relativo (oficial atual) | 1950–presente (mensal) | mensal | defasagem ~1–2 meses | ASCII (colunas SEAS YR ANOM) | °C | domínio público (US Gov) | NOAA/CPC | nenhuma | **CONECTADO** |
+| 2 | NOAA/CPC | ONI | `https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt` | Índice ENSO base 30 anos (comparação) | 1950–presente | mensal | ~1–2 meses | ASCII (SEAS YR TOTAL ANOM) | °C | domínio público | NOAA/CPC | nenhuma | **CONECTADO** |
+| 3 | NOAA/CPC | Semanal Niño | `https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for` | SST/SSTA Niño 1+2, 3, 3.4, 4 | 1981–presente (semanal) | semanal | ~3–5 dias | texto largura fixa | °C | domínio público | NOAA/CPC | nenhuma | **CONECTADO** |
+| 4 | Open-Meteo | Forecast API | `https://api.open-meteo.com/v1/forecast` | Previsão diária (modelo) | global, ~16 dias | diária | tempo real (modelo) | JSON | mm, °C | CC BY 4.0 (uso não comercial) | Open-Meteo.com | nenhuma | **CONECTADO** |
+| 5 | Open-Meteo | Archive API (ERA5) | `https://archive-api.open-meteo.com/v1/archive` | Reanálise histórica | 1940–presente | sob demanda | ~5 dias | JSON | mm, °C | CC BY 4.0 | Open-Meteo.com / Copernicus ERA5 | nenhuma | **CONECTADO** |
+| 6 | ONS | EAR Diário por Subsistema | `https://dados.ons.org.br/dataset/ear-diario-por-subsistema` (CKAN) → S3 `EAR_DIARIO_SUBSISTEMA_AAAA.csv` | Energia Armazenada por subsistema | 2000–presente | diária | D+1 | CSV (`;`) | % e MWmês | CC-BY | ONS Dados Abertos | nenhuma | **CONECTADO** |
+| 7 | ONS | ENA Diário por Subsistema | `https://dados.ons.org.br/dataset/ena-diario-por-subsistema` → S3 `ENA_DIARIO_SUBSISTEMA_AAAA.csv` | Energia Natural Afluente | 2000–presente | diária | D+1 | CSV (`;`) | MWmed e % MLT | CC-BY | ONS Dados Abertos | nenhuma | **CONECTADO** |
+| 8 | INPE | Queimadas — focos diários | `https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/diario/Brasil/focos_diario_br_AAAAMMDD.csv` | Focos de calor (pixel de satélite) | diária, por dia | diária | ~1–2 dias | CSV | contagem de focos | atribuição INPE | INPE Queimadas | nenhuma | **CONECTADO** |
+
+### Notas de verificação (o que foi efetivamente testado)
+
+- **NOAA (3 arquivos):** HTTP 200 em 2026-12-22. RONI tem 922 linhas (1950-01 → 2026-10, último +2,15 °C);
+  ONI tem 922 linhas; semanal tem 2.364 semanas (4 regiões), última semana 2026-12-16.
+  Valores revisáveis pela NOAA → snapshot bruto + manifesto (hash) preservam revisões.
+- **Open-Meteo:** Forecast retornou 7 dias; Archive retornou série diária (ERA5). A API ajusta o
+  ponto ao pixel do modelo (ex.: SP pedido -23.55/-46.63 → retornou -23.51/-46.61): documentado.
+- **ONS:** catálogo CKAN (`package_show`) HTTP 200; CSV EAR/ENA 2026 com 1.416 linhas cada
+  (4 subsistemas × 354 dias, até 2026-12-20). Dicionário JSON confirma colunas e unidades.
+  Subsistemas: `NE, N, SE, S` (SIN) — **não** copiar para as 5 regiões do IBGE.
+- **INPE:** HTTP 200 para `20261220` e `20261221`; CSV 2026-12-20 com 5.268 focos, 26 estados,
+  6 biomas, 8 satélites. Campo `-999` em `numero_dias_sem_chuva` é sentinela de ausente.
+
+## Fontes condicionais (não integradas no MVP — só após viabilidade)
+
+| Fonte | Uso pretendido | Motivo de não integrar agora | Critério de entrada |
+|---|---|---|---|
+| CHIRPS (Climate Hazards Center) | SPI-3/6/12, climatologia longa | Raster pesado (~0,05°); exige recorte + agregação antes de armazenar | Baixar só recorte do Brasil, agregar, preservar versão; não guardar raster global |
+| INMET (estações automáticas) | Observação de estação real | Acesso bruto instável (conexão resetada no teste de 2026-12-22); dado com falhas | Mecanismo de acesso vigente verificado + contrato de qualidade |
+| NASA GPM IMERG | Chuva por satélite quase em tempo real | Cadastro/latência a verificar | Verificar cadastro, latência e versão |
+| ERA5-Land / Copernicus | Reanálise de alta resolução | Exige conta/CDS API | Custo zero e termos verificados |
+| CEMADEN | Alertas/pluviômetros | Termos a verificar | Fonte estável e termos |
+| ANA / HidroWeb | Hidrologia | Termos/estabilidade a verificar | Fonte estável e termos |
+| Avisos INMET / Defesa Civil | Alertas oficiais | Uso não é o objetivo do MVP | Fonte estável e termos |
+| Digital (páginas públicas) | Observabilidade digital | Laboratório separado | Termos verificados; sem inferência climática |
+
+## Princípios
+
+- Nenhum endpoint inventado: toda URL acima foi testada ao vivo e está em `data/bruto/`.
+- Projeto experimental. **Não é alerta oficial.** Links: NOAA/CPC, CPTEC/INPE, INMET,
+  CEMADEN, Defesa Civil, ONS.
+- Os dados seguem a licença de cada fonte; o código próprio é MIT.

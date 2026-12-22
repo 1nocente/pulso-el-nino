@@ -1,0 +1,33 @@
+{
+    "titulo": "DicionarioDados_EnaPorSubsistema",
+    "dicionario_simplificado": [
+        {
+            "descricao": "Código do Subsistema",
+            "codigo": "id_subsistema"
+        },
+        {
+            "descricao": "Nome da Subsistema",
+            "codigo": "nom_subsistema"
+        },
+        {
+            "descricao": "Dia observado da medida",
+            "codigo": "ena_data"
+        },
+        {
+            "descricao": "Valor de ENA bruta por Subsistema na unidade de medida MWmês",
+            "codigo": "ena_bruta_regiao_mwmed"
+        },
+        {
+            "descricao": "Valor de ENA bruta por Subsistema medido em percentual por média de longo termo-MLT (%)",
+            "codigo": "ena_bruta_regiao_percentualmlt"
+        },
+        {
+            "descricao": "Valor de ENA armazenável por Subsistema na unidade de medida MWmês",
+            "codigo": "ena_armazenavel_regiao_mwmed"
+        },
+        {
+            "descricao": "Valor de ENA armazenável por subsistema em percentual por média de longo termo-MLT (%)",
+            "codigo": "ena_armazenavel_regiao_percentualmlt"
+        }
+    ]
+}
