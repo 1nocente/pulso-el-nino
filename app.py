@@ -143,7 +143,9 @@ if pagina == "Visão geral":
             for _, row in saude.iterrows():
                 st.markdown(f"**{row['fonte']}** — " + badge(row["estado"], COR_ESTADO.get(row["estado"], "#495057")),
                             unsafe_allow_html=True)
-                st.caption(f"última coleta válida: {row['ultima_coleta_valida']} · atraso {row['atraso_dias']} d")
+                st.caption(f"última referência válida: {row['ultima_coleta_valida']} · atraso {row['atraso_dias']} d")
+            st.caption("Estados calculados por cadência esperada (fonte mensal não fica indisponível por não "
+                       "atualizar ontem). ONS/INPE/open_meteo seguem o calendário de publicação de cada fonte.")
     st.subheader("Resumo do Brasil (última observação por cidade)")
     if not cli.empty:
         ult = cli.sort_values("data").groupby("cidade").tail(1).sort_values("chuva_30d", ascending=False)
