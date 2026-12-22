@@ -351,6 +351,15 @@ elif pagina == "Centro de incidentes":
         st.dataframe(d[["id", "categoria", "tipo", "escopo", "severidade", "status",
                         "detectado_em", "descricao"]], width="stretch", hide_index=True)
         st.caption("Severidades: INFO, BAIXA, MEDIA, ALTA, CRITICA. Definições em docs/operacao.md.")
+    st.subheader("Incidentes ambientais observados (seca — SPI-3, CHIRPS)")
+    amb = incd[incd["categoria"] == "ambiental"] if not incd.empty else pd.DataFrame()
+    if amb.empty:
+        st.info("Nenhum episódio de seca (SPI-3 ≤ −1) registrado no histórico recente.")
+    else:
+        st.dataframe(amb[["id", "tipo", "escopo", "severidade", "status", "detectado_em",
+                          "encerrado_em", "descricao"]], use_container_width=True, hide_index=True)
+        st.caption("Histerese: entra com SPI-3 ≤ −1,0 e recupera com SPI-3 > −0,5. Episódio "
+                   "observado, não desastre confirmado. Fonte: CHIRPS v3.0.")
     st.subheader("Incidentes ambientais observados (fogo)")
     fogo = tabela("fogo_dia")
     if not fogo.empty:
@@ -390,7 +399,9 @@ elif pagina == "Laboratório ML":
     st.title("Laboratório ML — experimentos avaliados")
     st.caption("Baseline primeiro. Modelo só entra se vencer baseline em backtest cronológico. "
                "Resultado negativo é publicado como resultado.")
-    cor = tabela("correlacao_defasagem")
+    cor = tabela("correlacao_defasagem_longa")
+    if cor.empty:
+        cor = tabela("correlacao_defasagem")
     if cor.empty:
         st.info("Sem tabela de correlação. Requer série mensal suficiente (CHIRPS ou arquivo longo).")
     else:
@@ -404,10 +415,50 @@ elif pagina == "Laboratório ML":
         else:
             st.info("Nenhuma cidade com série mensal suficiente (n≥24) para correlação com defasagem. "
                     "A janela de clima do MVP é curta (~40 dias); a correlação robusta entra com a série longa (CHIRPS).")
-    st.subheader("Modelos e métricas")
-    st.info("Nenhum modelo preditivo foi promovido. Baseline de climatologia e persistência são a referência. "
-            "Um modelo só é publicado como produto se vencer o baseline em backtest rolling-origin; "
-            "resultados negativos ficam registrados aqui. Veja docs/metodologia.md.")
+    st.subheader("Modelos e métricas (backtest cronológico)")
+    resumo_ml = tabela("modelos_resumo")
+    met = tabela("modelos_metricas")
+    if resumo_ml.empty or met.empty:
+        st.info("Nenhum modelo avaliado ainda. Rode `python scripts/reconstruir.py` após a coleta CHIRPS.")
+    else:
+        r0 = resumo_ml.iloc[0]
+        c = st.columns(4)
+        c[0].metric("Modelo", str(r0["modelo"]))
+        c[1].metric("Baseline", str(r0["baseline"]))
+        c[2].metric("MAE médio (baseline)", f"{r0['mae_medio_baseline']:.1f} mm")
+        c[3].metric("MAE médio (modelo)", f"{r0['mae_medio_modelo']:.1f} mm")
+        st.caption(f"Cidades que venceram o baseline: {r0['venceram']}/{r0['cidades']} · "
+                   f"ganho médio de MAE: {r0.get('ganho_mae_pct', 0):+.1f}% · "
+                   f"status: {r0['status']} · avaliado em {r0['data_avaliacao']}")
+        st.dataframe(met[["cidade", "n_treino", "n_teste", "mae_baseline", "mae_modelo",
+                          "r2_baseline", "r2_modelo", "venceu_baseline", "status"]],
+                     use_container_width=True, hide_index=True)
+        st.caption("Ganho médio pequeno (MAE ~1%). O modelo é **experimento**: só vira produto se vencer o "
+                   "baseline em backtest rolling-origin com margem clara. Resultado negativo é publicado. "
+                   "Previsão de t+1 usa apenas informação até t (sem vazamento de futuro).")
+    st.subheader("SPI-3/6/12 e anomalia mensal (CHIRPS v3.0, 1997–2026)")
+    spi = tabela("chuva_mensal_spi")
+    if spi.empty:
+        st.info("Sem série longa CHIRPS. Rode `python scripts/coletar.py chirps`.")
+    else:
+        cid_spi = st.selectbox("Cidade (SPI)", sorted(spi["cidade"].unique().tolist()), key="spi_cid")
+        dspi = spi[spi["cidade"] == cid_spi].sort_values("referencia")
+        fig = go.Figure()
+        for col, nome in (("spi3", "SPI-3"), ("spi6", "SPI-6"), ("spi12", "SPI-12")):
+            if col in dspi.columns:
+                fig.add_trace(go.Scatter(x=dspi["referencia"], y=dspi[col], name=nome))
+        fig.add_hline(y=0, line_color="#868e96")
+        fig.add_hline(y=-1, line_dash="dash", line_color="#d9480f")
+        fig.update_layout(template="plotly_dark", height=380, title="SPI — seca meteorológica (Gamma, Normal(0,1))")
+        st.plotly_chart(fig, use_container_width=True)
+        u = dspi.iloc[-1]
+        st.caption(f"Último mês {u['referencia']}: chuva {u['chuva_mensal_mm']:.1f} mm · "
+                   f"anomalia {u['anomalia_mm']:+.1f} mm ({u['anomalia_pct']:+.0f}% vs 1991–2020) · "
+                   f"SPI-3 {u['spi3']:+.2f} · SPI-6 {u['spi6']:+.2f} · SPI-12 {u['spi12']:+.2f}. "
+                   "SPI < −1 indica seca moderada; é implementação didática (validar contra o CHC).")
+        st.dataframe(dspi.tail(12)[["referencia", "chuva_mensal_mm", "climatologia_1991_2020",
+                                     "anomalia_mm", "spi3", "spi6", "spi12"]].round(1),
+                     use_container_width=True, hide_index=True)
 
 # --------------------------------------------------------------------------
 # 9. Metodologia e fontes

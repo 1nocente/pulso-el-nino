@@ -271,6 +271,179 @@ def reconstruir_indice(clima_anom: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def reconstruir_spi_e_climatologia() -> pd.DataFrame:
+    """SPI-3/6/12 por cidade (CHIRPS v3.0 mensal) + climatologia 1991–2020 por
+    mês do ano + anomalia mensal. Série longa validada (~30 anos)."""
+    d = arm.ler_tratado("chuva_mensal_chirps")
+    if d.empty:
+        return pd.DataFrame()
+    partes = []
+    for cidade, g in d.groupby("cidade"):
+        g = g.sort_values("referencia").reset_index(drop=True)
+        s = g["chuva_mensal_mm"].astype(float)
+        for escala in (3, 6, 12):
+            g[f"spi{escala}"] = an.spi(s, escala=escala, min_meses=30).values
+        g["mes"] = g["referencia"].str[5:7].astype(int)
+        g["ano"] = g["referencia"].str[:4].astype(int)
+        base = g[(g["ano"] >= 1991) & (g["ano"] <= 2020)]
+        if base.empty:
+            base = g
+        clim = base.groupby("mes")["chuva_mensal_mm"].mean().rename("climatologia_1991_2020")
+        g = g.merge(clim, on="mes", how="left")
+        g["anomalia_mm"] = g["chuva_mensal_mm"] - g["climatologia_1991_2020"]
+        g["anomalia_pct"] = 100.0 * g["anomalia_mm"] / g["climatologia_1991_2020"].replace(0, pd.NA)
+        partes.append(g)
+    out = pd.concat(partes, ignore_index=True)
+    out["fonte"] = "chirps_v3"
+    arm.salvar_tratado("chuva_mensal_spi", out, chave=["cidade", "referencia"])
+    return out
+
+
+def reconstruir_ml() -> pd.DataFrame:
+    """Laboratório ML (Fase 5): backtest cronológico rolling-origin comparando
+    baseline (climatologia) com ElasticNet para prever a anomalia de chuva
+    mensal por cidade, usando ENSO (RONI/ONI) com defasagens 0–6.
+
+    Regra: o modelo só vira produto se vencer o baseline. Resultado negativo é
+    publicado como resultado. Sem vazamento de futuro: previsão de t+1 usa só
+    informação até t. Métrica: MAE (mm) e R².
+    """
+    import numpy as np
+    from sklearn.linear_model import ElasticNet
+    from sklearn.metrics import mean_absolute_error, r2_score
+
+    chuva = arm.ler_tratado("chuva_mensal_spi")
+    enso = arm.ler_tratado("enso_indices")
+    if chuva.empty or enso.empty:
+        return pd.DataFrame()
+    roni = enso[enso["indice"] == "roni"][["referencia", "valor_c"]].rename(
+        columns={"valor_c": "roni"})
+    oni = enso[enso["indice"] == "oni"][["referencia", "valor_c"]].rename(
+        columns={"valor_c": "oni"})
+    base = chuva.merge(roni, on="referencia", how="left").merge(oni, on="referencia", how="left")
+    base = base.sort_values(["cidade", "referencia"]).reset_index(drop=True)
+    for lag in range(0, 7):
+        base[f"roni_lag{lag}"] = base.groupby("cidade")["roni"].shift(lag)
+    base["alvo"] = base.groupby("cidade")["anomalia_mm"].shift(-1)
+    feats = [f"roni_lag{l}" for l in range(0, 7)]
+    base = base.dropna(subset=feats + ["alvo"])
+    linhas = []
+    for cidade, g in base.groupby("cidade"):
+        g = g.sort_values("referencia").reset_index(drop=True)
+        n = len(g)
+        if n < 120:
+            continue
+        corte_teste = int(n * 0.75)
+        treino = g.iloc[:corte_teste]
+        teste = g.iloc[corte_teste:]
+        # baseline: climatologia = média da anomalia no treino (previsão de anomalia 0)
+        pred_base = np.zeros(len(teste))
+        pred_mod = []
+        # rolling-origin: re-treina a cada bloco de 12 meses com dados até t
+        modelo = ElasticNet(alpha=0.5, l1_ratio=0.2, max_iter=5000)
+        modelo.fit(treino[feats], treino["alvo"])
+        for i in range(len(teste)):
+            if i % 12 == 0:
+                hist = g.iloc[:corte_teste + i]
+                if len(hist) >= 60:
+                    modelo.fit(hist[feats], hist["alvo"])
+            pred_mod.append(modelo.predict(teste[feats].iloc[[i]])[0])
+        pred_mod = np.array(pred_mod)
+        y = teste["alvo"].to_numpy()
+        mae_base = float(mean_absolute_error(y, pred_base))
+        mae_mod = float(mean_absolute_error(y, pred_mod))
+        r2_base = float(r2_score(y, pred_base))
+        r2_mod = float(r2_score(y, pred_mod))
+        venceu = mae_mod < mae_base
+        linhas.append({
+            "cidade": cidade, "modelo": "elasticnet_roni_lags", "baseline": "climatologia",
+            "n_treino": len(treino), "n_teste": len(teste),
+            "mae_baseline": round(mae_base, 2), "mae_modelo": round(mae_mod, 2),
+            "r2_baseline": round(r2_base, 3), "r2_modelo": round(r2_mod, 3),
+            "venceu_baseline": bool(venceu), "status": "venceu_baseline" if venceu else "abaixo_do_baseline",
+            "data_avaliacao": q.agora_utc()[:10],
+        })
+    out = pd.DataFrame(linhas)
+    if out.empty:
+        return out
+    arm.salvar_tratado("modelos_metricas", out, chave=["cidade", "modelo"])
+    # resumo agregado (uma linha por modelo)
+    resumo_ml = pd.DataFrame([{
+        "modelo": "elasticnet_roni_lags", "baseline": "climatologia",
+        "cidades": len(out), "venceram": int(out["venceu_baseline"].sum()),
+        "mae_medio_baseline": round(out["mae_baseline"].mean(), 2),
+        "mae_medio_modelo": round(out["mae_modelo"].mean(), 2),
+        "status": "experimento_negativo" if out["venceu_baseline"].mean() <= 0.5 else "experimento_ganho_marginal",
+        "ganho_mae_pct": round(100.0 * (out["mae_baseline"].mean() - out["mae_modelo"].mean())
+                               / out["mae_baseline"].mean(), 2),
+        "data_avaliacao": q.agora_utc()[:10],
+    }])
+    arm.salvar_tratado("modelos_resumo", resumo_ml, chave=["modelo"])
+    return out
+
+
+def reconstruir_correlacao_longa() -> pd.DataFrame:
+    """Correlação ENSO × chuva mensal (CHIRPS, ~30 anos) por cidade, lag 0–6."""
+    enso = arm.ler_tratado("enso_indices")
+    chuva = arm.ler_tratado("chuva_mensal_spi")
+    if enso.empty or chuva.empty:
+        return pd.DataFrame()
+    r = enso[enso["indice"] == "roni"][["referencia", "valor_c"]].copy()
+    linhas = []
+    for cidade, g in chuva.groupby("cidade"):
+        gg = g[["referencia", "anomalia_mm"]].rename(columns={"anomalia_mm": "anomalia"})
+        cor = an.correlacao_defasagem(r, gg, max_lag=6)
+        cor["cidade"] = cidade
+        linhas.append(cor)
+    out = pd.concat(linhas, ignore_index=True)
+    out["n_suficiente"] = out["n"] >= 24
+    arm.salvar_tratado("correlacao_defasagem_longa", out, chave=["cidade", "lag"])
+    return out
+
+
+def reconstruir_incidentes_ambientais() -> pd.DataFrame:
+    """Episódios ambientais observados a partir do SPI-3 (CHIRPS): seca quando
+    SPI-3 <= -1.0 (entra) e recupera quando SPI-3 > -0.5 (sai) — histerese.
+    Deduplicado por cidade+início. É episódio observado, não desastre confirmado.
+    """
+    spi = arm.ler_tratado("chuva_mensal_spi")
+    if spi.empty:
+        return pd.DataFrame()
+    linhas = []
+    for cidade, g in spi.groupby("cidade"):
+        g = g.sort_values("referencia").dropna(subset=["spi3"])
+        det = inc.DetectorEpisodio(escopo=cidade, tipo="seca_spi3", entra=-1.0, sai=-0.5)
+        for _, r in g.iterrows():
+            ev = det.atualizar(float(r["spi3"]), str(r["referencia"]))
+            if ev and ev["evento"] == "abertura":
+                linhas.append({
+                    "id": ev["id"], "categoria": "ambiental", "tipo": "seca_spi3",
+                    "escopo": cidade, "severidade": "MEDIA" if ev["score"] <= -1.5 else "BAIXA",
+                    "detectado_em": ev["quando"], "encerrado_em": None, "status": "ABERTO",
+                    "descricao": f"Seca meteorológica (SPI-3 {ev['score']:.2f}) em {cidade}",
+                    "evidencias": {"spi3": ev["score"], "fonte": "chirps_v3"},
+                })
+            elif ev and ev["evento"] == "fechamento":
+                for linha in linhas:
+                    if linha["id"] == ev["id"]:
+                        linha["encerrado_em"] = ev["quando"]
+                        linha["status"] = "ENCERRADO"
+                        linha["descricao"] += f" — recuperado em {ev['quando']} (SPI-3 {ev['score']:.2f})"
+    if not linhas:
+        return pd.DataFrame()
+    out = pd.DataFrame(linhas).sort_values("detectado_em")
+    # últimos 40 episódios (histórico recente) para não inflar
+    out = out.tail(40)
+    # preserva incidentes TÉCNICOS já registrados (não os descarta)
+    antigo = arm.ler_tratado("incidentes")
+    if not antigo.empty:
+        tecnicos = antigo[antigo["categoria"] == "tecnico"]
+        out = pd.concat([tecnicos, out], ignore_index=True)
+    out = out.drop_duplicates(subset=["id"], keep="last")
+    arm.salvar_tratado("incidentes", out, chave=["id"])
+    return out
+
+
 def reconstruir_boletim(saude: pd.DataFrame) -> str:
     enso = arm.ler_tratado("enso_indices")
     cli = arm.ler_tratado("clima_anomalias_cidade_dia")
@@ -328,7 +501,11 @@ def main() -> int:
     clima_anom = reconstruir_clima()
     reconstruir_metricas_regionais(clima_anom)
     reconstruir_correlacao()
+    reconstruir_spi_e_climatologia()
+    reconstruir_correlacao_longa()
+    reconstruir_ml()
     saude = reconstruir_saude_e_incidentes()
+    reconstruir_incidentes_ambientais()
     reconstruir_indice(clima_anom)
     reconstruir_boletim(saude)
     print("Reconstrução concluída.")

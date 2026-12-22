@@ -21,7 +21,7 @@ import pandas as pd  # noqa: E402
 from pulso import armazenamento as arm  # noqa: E402
 from pulso import cidades as cid  # noqa: E402
 from pulso import qualidade as q  # noqa: E402
-from pulso.fontes import inpe, noaa, ons, open_meteo  # noqa: E402
+from pulso.fontes import chirps, inpe, noaa, ons, open_meteo  # noqa: E402
 from pulso.fontes.http import ErroFonte, obter  # noqa: E402
 
 
@@ -144,6 +144,69 @@ def coletar_inpe(dias: int = 2) -> dict:
             "status": status, "rel": {"lidos": len(df), "aceitos": len(df), "rejeitados": erros}}
 
 
+def coletar_chirps(anos: int = 30, intervalo_s: float = 0.6, max_meses: int | None = None,
+                   meses_alvo: list[tuple[int, int]] | None = None) -> dict:
+    """Coleta CHIRPS v3.0 mensal (recorte América Latina) e agrega por cidade.
+
+    - Lê o índice do diretório para descobrir os meses disponíveis.
+    - Baixa no máximo `anos*12` rasters, um por vez, extrai a chuva das 15 cidades,
+      descarta o raster (nunca é guardado no repo) e grava só o agregado.
+    - Pausa entre downloads (educado; o servidor aplica 429).
+    - Se um mês falhar, segue (dado parcial é aceito e declarado).
+    """
+    import time
+    inicio = arm.agora_utc()
+    try:
+        idx = obter(chirps.BASE + "/", timeout=60)
+    except ErroFonte as e:
+        return {"fonte": "chirps_v3", "workflow": "coleta-chuva-longa", "inicio": inicio,
+                "status": "FALHA", "rel": {"lidos": 0, "aceitos": 0, "rejeitados": 0},
+                "erro_codigo": "INDICE_FALHOU", "erro_resumo": str(e)[:200]}
+    meses = chirps.meses_disponiveis(idx.conteudo)
+    if not meses:
+        return {"fonte": "chirps_v3", "workflow": "coleta-chuva-longa", "inicio": inicio,
+                "status": "FALHA", "rel": {"lidos": 0, "aceitos": 0, "rejeitados": 0},
+                "erro_codigo": "INDICE_VAZIO", "erro_resumo": "nenhum mês no índice"}
+    # últimos `anos` anos (limita volume)
+    ano_max = max(a for a, _ in meses)
+    meses = [(a, m) for a, m in meses if a >= ano_max - anos + 1]
+    existentes = arm.ler_tratado("chuva_mensal_chirps")
+    ja = set()
+    if not existentes.empty:
+        ja = set(zip(existentes["referencia"].str[:4].astype(int),
+                     existentes["referencia"].str[5:7].astype(int)))
+    if meses_alvo:
+        meses = [m for m in meses if m in set(meses_alvo)]
+    else:
+        # prioriza o período recente (do mais novo para o mais antigo) — cobre
+        # 1991–2020 (climatologia) e os últimos anos rapidamente
+        meses = sorted(meses, reverse=True)
+    pendentes = [m for m in meses if m not in ja]
+    if max_meses:
+        pendentes = pendentes[:max_meses]
+    partes, erros, baixados = [], 0, 0
+    for ano, mes in pendentes:
+        try:
+            r = obter(chirps.url_mes(ano, mes), timeout=120, tentativas=2, pausa=3.0)
+            partes.append(chirps.extrair_cidades(r.conteudo, cid.CIDADES_SENTINELA,
+                                                 f"{ano:04d}-{mes:02d}"))
+            baixados += 1
+            time.sleep(intervalo_s)
+        except Exception:  # noqa: BLE001
+            erros += 1
+    if not partes:
+        return {"fonte": "chirps_v3", "workflow": "coleta-chuva-longa", "inicio": inicio,
+                "status": "SUCESSO" if not erros else "PARCIAL",
+                "rel": {"lidos": len(ja), "aceitos": len(ja), "rejeitados": erros},
+                "erro_resumo": None if not erros else f"{erros} meses falharam (429/timeout)"}
+    df = chirps.parsear_agregado(pd.concat(partes, ignore_index=True))
+    df["coletado_em_utc"] = inicio
+    arm.salvar_tratado("chuva_mensal_chirps", df, chave=["cidade", "referencia"], fonte="chirps_v3")
+    status = "SUCESSO" if erros == 0 else "PARCIAL"
+    return {"fonte": "chirps_v3", "workflow": "coleta-chuva-longa", "inicio": inicio,
+            "status": status, "rel": {"lidos": len(df) + erros, "aceitos": len(df), "rejeitados": erros}}
+
+
 def registrar_execucoes(lista: list[dict]) -> None:
     linhas = []
     for e in lista:
@@ -159,10 +222,13 @@ def registrar_execucoes(lista: list[dict]) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Coleta Pulso El Niño")
-    ap.add_argument("fonte", choices=["noaa", "open_meteo", "ons", "inpe", "todas"])
+    ap.add_argument("fonte", choices=["noaa", "open_meteo", "ons", "inpe", "chirps", "todas"])
     ap.add_argument("--sem-historico", action="store_true",
                     help="não baixar reanálise ERA5 do Open-Meteo (só previsão)")
     ap.add_argument("--dias-inpe", type=int, default=2)
+    ap.add_argument("--anos-chirps", type=int, default=30)
+    ap.add_argument("--max-meses-chirps", type=int, default=None)
+    ap.add_argument("--meses-chirps", type=str, default=None)
     args = ap.parse_args(argv)
     execucoes: list[dict] = []
     alvos = ["noaa", "open_meteo", "ons", "inpe"] if args.fonte == "todas" else [args.fonte]
@@ -176,6 +242,16 @@ def main(argv=None) -> int:
                 execucoes.extend(coletar_ons())
             elif alvo == "inpe":
                 execucoes.append(coletar_inpe(dias=args.dias_inpe))
+            elif alvo == "chirps":
+                alvo_meses = None
+                if args.meses_chirps:
+                    alvo_meses = []
+                    for par in args.meses_chirps.split(","):
+                        a, m = par.strip().split("-")
+                        alvo_meses.append((int(a), int(m)))
+                execucoes.append(coletar_chirps(anos=args.anos_chirps,
+                                                max_meses=args.max_meses_chirps,
+                                                meses_alvo=alvo_meses))
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             execucoes.append({"fonte": alvo, "workflow": "coleta", "inicio": arm.agora_utc(),

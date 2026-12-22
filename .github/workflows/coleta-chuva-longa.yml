@@ -1,0 +1,44 @@
+name: coleta-chuva-longa
+
+# CHIRPS v3.0 mensal (recorte América Latina) → chuva mensal por cidade-sentinela.
+# Só o agregado é versionado (o raster é descartado). Rodada mensal; o índice do
+# diretório evita baixar meses já presentes. Pausa entre downloads (educado, 429).
+on:
+  schedule:
+    - cron: "0 10 5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicador-dados
+  cancel-in-progress: false
+
+jobs:
+  chirps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt rasterio
+      - name: Coletar CHIRPS (incremental)
+        run: python scripts/coletar.py chirps --anos-chirps 30
+      - name: Reconstruir (SPI, correlação longa, ML)
+        run: python scripts/reconstruir.py
+      - name: Testes
+        run: python -m pytest -q
+      - name: Publicar dados
+        run: |
+          git config user.name "pulso-bot"
+          git config user.email "pulso-bot@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then
+            echo "sem mudanças"; exit 0
+          fi
+          git commit -m "dados: CHIRPS/SPI $(date -u +%Y-%m-%d)"
+          git push

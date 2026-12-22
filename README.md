@@ -27,6 +27,10 @@ clima e a energia do Brasil — e dá para antecipar o risco com evidências?
   incidentes técnicos separados de episódios ambientais.
 - **Índice experimental explicável** por setor (0–100, versionado, com motivos e
   cobertura; "dados insuficientes" quando faltam componentes — nunca verde).
+- **SPI-3/6/12 e anomalia mensal** com CHIRPS v3.0 (30 anos, 15 cidades) + climatologia 1991–2020.
+- **Laboratório ML:** backtest cronológico ElasticNet (RONI defasado) vs. baseline
+  climatologia — ganho marginal de 1,0% em MAE → **experimento, não promovido**.
+- **Correlação ENSO × chuva com defasagem** (0–6 meses) em 30 anos, por cidade.
 - **Boletim semanal determinístico** (template, sem LLM, sem chave).
 - **Dashboard Streamlit** em pt-BR, 9 páginas, lê dados reais tratados.
 
@@ -56,6 +60,7 @@ sem cartão, sem LLM obrigatório.
 | Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
 | ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
 | INPE Queimadas | focos de calor | satélite (pixel quente) | atribuição INPE |
+| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI) | satélite + estações | CC BY 4.0 |
 
 Fontes condicionais (CHIRPS, INMET, NASA GPM, ERA5-Land, CEMADEN, ANA) só após
 viabilidade documentada — não bloqueiam o MVP.
@@ -90,8 +95,9 @@ Um comando reconstrói os tratados a partir dos snapshots e roda os testes:
 - **EAR/ENA não medem apagão.** Foco de calor não é incêndio confirmado nem área queimada.
 - **Cidades-sentinela não representam a região inteira.** Open-Meteo é reanálise/modelo,
   não estação oficial.
-- **Janela de clima curta (~40 dias)** no MVP: climatologia, percentis e correlação com
-  defasagem são limitados e declarados; SPI e correlação robusta entram com série longa (CHIRPS).
+- **Chuva diária/reanálise (~40 dias)** no MVP: anomalias diárias são limitadas e
+  declaradas; **chuva mensal longa vem do CHIRPS v3.0 (1997–2026)** para SPI, climatologia
+  1991–2020 e correlação. O raster CHIRPS nunca é guardado: só o agregado por cidade.
 - **Nenhum modelo preditivo foi promovido.** Baseline primeiro; resultado negativo é publicado.
 - **Cron não é SLA** (GitHub Actions pode atrasar/desativar por inatividade);
   **Streamlit Community Cloud hiberna** e não é 24/7.

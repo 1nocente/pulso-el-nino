@@ -19,6 +19,20 @@ cotas/termos; revalidar ao atualizar dependências.
 | 6 | ONS | EAR Diário por Subsistema | `https://dados.ons.org.br/dataset/ear-diario-por-subsistema` (CKAN) → S3 `EAR_DIARIO_SUBSISTEMA_AAAA.csv` | Energia Armazenada por subsistema | 2000–presente | diária | D+1 | CSV (`;`) | % e MWmês | CC-BY | ONS Dados Abertos | nenhuma | **CONECTADO** |
 | 7 | ONS | ENA Diário por Subsistema | `https://dados.ons.org.br/dataset/ena-diario-por-subsistema` → S3 `ENA_DIARIO_SUBSISTEMA_AAAA.csv` | Energia Natural Afluente | 2000–presente | diária | D+1 | CSV (`;`) | MWmed e % MLT | CC-BY | ONS Dados Abertos | nenhuma | **CONECTADO** |
 | 8 | INPE | Queimadas — focos diários | `https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/diario/Brasil/focos_diario_br_AAAAMMDD.csv` | Focos de calor (pixel de satélite) | diária, por dia | diária | ~1–2 dias | CSV | contagem de focos | atribuição INPE | INPE Queimadas | nenhuma | **CONECTADO** |
+| 9 | Climate Hazards Center (UCSB) | CHIRPS v3.0 mensal — recorte América Latina | `https://data.chc.ucsb.edu/products/CHIRPS/v3.0/monthly/latam/tifs/chirps-v3.0.AAAA.MM.tif` | Chuva mensal 0,05° (satélite + estações) | 1981–presente (latam) | mensal | ~3–4 semanas (final) | GeoTIFF float32 (1720×1900, EPSG:4326) | mm/mês | CC BY 4.0 | Climate Hazards Center, UCSB — CHIRPS v3.0 | nenhuma | **CONECTADO (agregado por cidade)** |
+
+### CHIRPS v3.0 (chuva longa) — verificação ao vivo 2026-12-22
+
+- Índice: `https://data.chc.ucsb.edu/products/CHIRPS/v3.0/monthly/latam/tifs/` (HTTP 200; 554 entradas).
+- Último mês: **2026.11** (preliminar; final ~3ª semana do mês seguinte). Baixado 2026-12-22.
+- **Regra cumprida:** o raster nunca é guardado no repo. O coletor lê o GeoTIFF em memória/temp,
+  extrai a chuva de cada cidade-sentinela (pixel + vizinhança 3×3, mediana), descarta o arquivo
+  e versiona só o agregado (`data/tratado/chuva_mensal_chirps.parquet`, ~28 KB para 30 anos × 15 cidades).
+- Coletado: **1997-01 a 2026-11, 359 meses, 15 cidades (5.385 linhas)**, sem lacunas.
+- O servidor aplica **HTTP 429** com downloads rápidos → coletor pausa entre downloads e é incremental.
+- Atribuição obrigatória: "Climate Hazards Center, UCSB — CHIRPS v3.0 (CC BY 4.0)".
+- Série usada para **SPI-3/6/12**, climatologia 1991–2020, anomalia mensal, correlação com
+  defasagem (30 anos) e backtest do laboratório ML.
 
 ### Notas de verificação (o que foi efetivamente testado)
 
@@ -39,7 +53,6 @@ cotas/termos; revalidar ao atualizar dependências.
 
 | Fonte | Uso pretendido | Motivo de não integrar agora | Critério de entrada |
 |---|---|---|---|
-| CHIRPS (Climate Hazards Center) | SPI-3/6/12, climatologia longa | Raster pesado (~0,05°); exige recorte + agregação antes de armazenar | Baixar só recorte do Brasil, agregar, preservar versão; não guardar raster global |
 | INMET (estações automáticas) | Observação de estação real | Acesso bruto instável (conexão resetada no teste de 2026-12-22); dado com falhas | Mecanismo de acesso vigente verificado + contrato de qualidade |
 | NASA GPM IMERG | Chuva por satélite quase em tempo real | Cadastro/latência a verificar | Verificar cadastro, latência e versão |
 | ERA5-Land / Copernicus | Reanálise de alta resolução | Exige conta/CDS API | Custo zero e termos verificados |
