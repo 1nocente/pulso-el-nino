@@ -281,9 +281,11 @@ elif pagina == "Monitor Brasil":
     else:
         st.info("Selecione uma cidade para ver a série diária.")
     st.subheader("Última observação por cidade")
-    st.dataframe(ult[["nome", "data", "chuva_mm", "chuva_30d", "temp_max_c", "temp_min_c",
-                      "anomalia_chuva_dia", "anomalia_temp_max", "percentil_chuva_dia"]].round(1),
-                 width="stretch", hide_index=True)
+    num = ["chuva_mm", "chuva_30d", "temp_max_c", "temp_min_c", "anomalia_chuva_dia",
+           "anomalia_temp_max", "percentil_chuva_dia"]
+    vis = ult[["nome", "data"] + num].copy()
+    vis[num] = vis[num].astype(float).round(1)
+    st.dataframe(vis, width="stretch", hide_index=True)
     st.caption("Dia climático no fuso local da cidade. Ausente ≠ zero.")
     if not prev.empty:
         st.subheader("Previsão (Open-Meteo Forecast — modelo, não observação)")
@@ -361,8 +363,10 @@ elif pagina == "Energia":
         st.plotly_chart(fig2, width="stretch")
     st.subheader("Última observação por subsistema")
     ult = ear.sort_values("data").groupby("subsistema").tail(1)
-    st.dataframe(ult[["subsistema", "subsistema_nome", "data", "ear_percentual", "ear_mwmes", "ear_max_mwmes"]].round(1),
-                 width="stretch", hide_index=True)
+    num = ["ear_percentual", "ear_mwmes", "ear_max_mwmes"]
+    vis = ult[["subsistema", "subsistema_nome", "data"] + num].copy()
+    vis[num] = vis[num].astype(float).round(1)
+    st.dataframe(vis, width="stretch", hide_index=True)
     st.caption("EAR = energia armazenada; ENA = energia natural afluente. Não são probabilidade de apagão.")
 
 # --------------------------------------------------------------------------
