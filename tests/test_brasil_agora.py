@@ -120,9 +120,9 @@ def test_tolerancia_do_inmet_e_cinco_minutos():
 # --- página no app ----------------------------------------------------------
 def test_pagina_brasil_agora_existe_no_app():
     assert '"Brasil agora"' in APP
-    for termo in ("AO_VIVO", "DESATUALIZADO", "Registros públicos da Defesa Civil (IDAP)",
+    for termo in ("AO_VIVO", "DESATUALIZADO", "FALLBACK", "Registros públicos da Defesa Civil (IDAP)",
                   "Sem avisos vigentes na fonte oficial", "interceptação direta de sinal de celular",
-                  "bloco `current`", "ttl=120", "ttl=180"):
+                  "bloco `current`", "ttl=120", "TIMEOUT_REDE_S", "urllib.request"):
         assert termo in APP, termo
 
 
@@ -142,3 +142,32 @@ def test_brasil_agora_nao_interpola_nem_cria_alerta():
     # nunca afirmar risco zero
     assert "risco zero" in bloco.lower()  # aparece apenas na frase que nega
     assert "não significa risco zero" in bloco.lower()
+
+
+# --- busca ao vivo, cache e fallback (rodada de correção) -------------------
+def test_busca_ao_vivo_e_cache_curto_no_app():
+    assert "urllib.request" in APP and "TIMEOUT_REDE_S" in APP
+    assert "def _busca_open_meteo_current" in APP and "def _busca_inmet_rss" in APP
+    assert "def tempo_agora" in APP and "def avisos_inmet" in APP
+    assert "FALLBACK" in APP and "CACHE" in APP
+
+
+def test_fallback_rotula_dado_antigo_e_nao_vende_tempo_real():
+    bloco = APP.split('elif pagina == "Brasil agora":')[1].split("# 2. Monitor ENSO")[0]
+    assert "fallback" in bloco
+    assert "não é tempo real" in bloco
+
+
+def test_atraso_negativo_vira_zero_dias_em_dia():
+    from pulso import qualidade as q
+    from datetime import datetime, timezone
+    r = q.avaliar_fonte("chirps_v3", "2026-11", "2026-12-22T14:00:00Z",
+                        agora=datetime(2026, 12, 22, 15, tzinfo=timezone.utc),
+                        sucesso_recente=True)
+    assert r["atraso_dias"] < 0
+    assert r["atraso_exibido_dias"] == 0.0
+
+
+def test_texto_de_atraso_nao_mostra_negativo():
+    assert "atraso_exibido_dias" in APP
+    assert "Em dia (próxima publicação esperada em" in APP

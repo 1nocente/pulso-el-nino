@@ -285,7 +285,10 @@ def registrar_execucoes(lista: list[dict]) -> None:
             e["fonte"], e["workflow"], e["inicio"], fim, e["status"], e["rel"],
             e.get("erro_codigo"), e.get("erro_resumo"), sufixo=sufixo))
     if linhas:
-        arm.salvar_tratado("execucoes_pipeline", pd.DataFrame(linhas), chave=["id"])
+        df = pd.DataFrame(linhas)
+        # mesmo timestamp/fonte repetido não duplica o registro de execução
+        df = df.drop_duplicates(subset=["fonte", "inicio_utc"], keep="last")
+        arm.salvar_tratado("execucoes_pipeline", df, chave=["id"])
 
 
 def main(argv=None) -> int:

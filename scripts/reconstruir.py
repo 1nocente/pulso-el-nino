@@ -206,7 +206,10 @@ def reconstruir_saude_e_incidentes() -> pd.DataFrame:
             "cadencia_esperada_dias": aval["cadencia_esperada_dias"],
             "defasagem_publicacao_dias": aval["defasagem_publicacao_dias"],
             "tolerancia_dias": aval["tolerancia_dias"],
-            "atraso_dias": aval["atraso_dias"], "estado": aval["estado"],
+            "atraso_dias": aval["atraso_dias"],
+            "atraso_exibido_dias": aval.get("atraso_exibido_dias",
+                                            max(0.0, aval["atraso_dias"] or 0.0)),
+            "estado": aval["estado"],
             "erros_recentes": 0 if sucesso else 1,
             "detalhe": "atraso desde a publicação esperada (fim do período + defasagem)",
         })
@@ -222,6 +225,8 @@ def reconstruir_saude_e_incidentes() -> pd.DataFrame:
                                "estado": aval["estado"]},
             })
     saude = pd.DataFrame(linhas_saude)
+    # um registro por fonte (mesmo timestamp/fonte repetido não duplica linha)
+    saude = saude.drop_duplicates(subset=["fonte"], keep="last").reset_index(drop=True)
     arm.salvar_tratado("saude_fontes", saude, chave=["fonte"])
     if incidentes:
         arm.salvar_tratado("incidentes", pd.DataFrame(incidentes), chave=["id"])

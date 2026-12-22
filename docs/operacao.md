@@ -96,6 +96,8 @@ Fonte mensal atrasada 1 dia é `INFO`, nunca `CRITICA`.
   - `requirements.txt` — app Streamlit (é o arquivo que o Streamlit Community Cloud lê);
   - `requirements-coleta.txt` — pipelines (inclui scikit-learn, requests, rasterio);
   - `requirements-dev.txt` — testes (inclui `-r requirements.txt` e `-r requirements-coleta.txt`).
+- `statsmodels` foi removido (nenhum import no app, nos scripts ou nos testes).
+- `.gitattributes` fixa `* text=auto eol=lf` (evita ruído de CRLF entre Windows e CI).
 - Instalação limpa validada em **Python 3.12.10** (venv novo, pacotes reais do PyPI:
   streamlit 1.68.0, scikit-learn 1.10.0, rasterio 1.5.2) e em Python 3.13 local.
 
@@ -156,6 +158,24 @@ do limite interno de 500 MB de dados / 1 GB de repositório.
 Mostrar instante da observação, da coleta e do processamento, idade do dado e
 cadência esperada. Usar "última observação disponível". Nunca fabricar tempo real a
 partir de histórico. Índice mensal nunca é apresentado como métrica "ao vivo".
+
+### Página "Brasil agora" — busca ao vivo, cache e fallback
+
+- `_busca_open_meteo_current` e `_busca_inmet_rss` consultam a fonte **ao vivo**
+  (`urllib.request`, timeout `TIMEOUT_REDE_S = 5 s`) e ficam em `@st.cache_data(ttl=120)`.
+- Resposta ao vivo na hora → badge `AO VIVO` (verde); resposta ainda no cache de 2 min →
+  `CACHE (X min)` (verde).
+- Chamada falhou / estourou o timeout → cai no Parquet local
+  (`clima_agora_cidade.parquet`, `inmet_avisos.parquet`) com badge âmbar
+  `FALLBACK (última leitura: HH:MM - X min atrás)`. Dado antigo **nunca** é rotulado como
+  tempo real.
+- Observabilidade: `atraso_exibido_dias` = `max(0, atraso_dias)` — CHIRPS com −12 dias
+  aparece como `0 d · Em dia (próxima publicação esperada em 04/01/2027)`. A tabela
+  `saude_fontes` tem 1 linha por fonte (deduplicada) e o manifesto deduplica
+  `fonte+arquivo+timestamp`.
+- Monitor Brasil / Inteligência ambiental: legenda `Última data disponível: DD/MM/AAAA
+  (latência esperada de 5 dias da reanálise ERA5 — ECMWF/Copernicus)`; mapa do Monitor
+  Brasil centrado em `{"lat": -15.0, "lon": -52.0}` com `zoom=3.4`.
 
 ### Página "Brasil agora" — frescor e tolerâncias
 

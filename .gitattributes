@@ -1,0 +1,2 @@
+# Normaliza fim de linha: evita ruído de CRLF entre Windows e Linux/CI.
+* text=auto eol=lf

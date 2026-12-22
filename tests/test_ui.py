@@ -55,6 +55,6 @@ def test_pagina_brasil_agora_mostra_secoes_e_badges():
     assert "Alertas oficiais vigentes — INMET" in subs
     assert "Registros públicos da Defesa Civil (IDAP)" in subs
     html = " ".join(m.value for m in at.markdown)
-    assert "AO VIVO" in html or "DESATUALIZADO" in html
+    assert any(t in html for t in ("AO VIVO", "CACHE", "FALLBACK", "DESATUALIZADO"))
     assert len(at.expander) >= 1 or "Sem avisos vigentes na fonte oficial" in " ".join(
         i.value for i in at.info)

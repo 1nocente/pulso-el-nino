@@ -55,6 +55,7 @@ def salvar_snapshot(fonte: str, nome: str, conteudo: bytes, url: str,
     # revisões de outro arquivo continua, mas não cresce por re-download do mesmo.
     manifesto = pasta / "manifesto.jsonl"
     linhas = []
+    vistas: set[tuple] = set()
     if manifesto.exists():
         for ln in manifesto.read_text(encoding="utf-8").splitlines():
             if not ln.strip():
@@ -65,6 +66,11 @@ def salvar_snapshot(fonte: str, nome: str, conteudo: bytes, url: str,
                 continue
             if e.get("arquivo") == nome:
                 continue
+            # dedupe: mesmo arquivo+fonte+timestamp (linha repetida) não entra duas vezes
+            chave = (e.get("fonte"), e.get("arquivo"), e.get("coletado_em_utc"))
+            if chave in vistas:
+                continue
+            vistas.add(chave)
             linhas.append(ln)
     linhas.append(json.dumps(entrada, ensure_ascii=False))
     manifesto.write_text("\n".join(linhas[-RETENCAO_MANIFESTO_LINHAS:]) + "\n", encoding="utf-8")

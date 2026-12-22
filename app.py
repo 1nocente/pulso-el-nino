@@ -10,7 +10,10 @@ não existir, a página degrada com aviso — nunca inventa número.
 
 from __future__ import annotations
 
+import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
@@ -81,7 +84,12 @@ def badge(texto: str, cor: str) -> str:
     return f'<span class="badge" style="background:{cor}">{texto}</span>'
 
 
-COR_FRESCOR = {"AO_VIVO": "#2f9e44", "DESATUALIZADO": "#f08c00", "SEM_DADO": "#868e96"}
+COR_FRESCOR = {"AO_VIVO": "#2f9e44", "CACHE": "#2f9e44", "DESATUALIZADO": "#f08c00",
+               "FALLBACK": "#f08c00", "SEM_DADO": "#868e96"}
+
+# Tolerância (min) e tempo de rede (s) da busca ao vivo da página "Brasil agora".
+TOLERANCIA_AO_VIVO = {"open_meteo_current": 15, "inmet_avisos": 5}
+TIMEOUT_REDE_S = 5.0
 
 
 def badge_frescor(estado: str) -> str:
@@ -101,16 +109,157 @@ def fmt_brasilia(iso_utc: str | None) -> str:
         return str(iso_utc)
 
 
+def _http_get(url: str, timeout: float = TIMEOUT_REDE_S) -> bytes:
+    """GET curto com biblioteca padrão (urllib). Erro de rede/timeout sobe."""
+    req = urllib.request.Request(url, headers={"User-Agent": "PulsoElNino/0.1 (portfólio)"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _agora_iso() -> str:
+    return pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @st.cache_data(ttl=120, show_spinner=False)
-def tempo_agora() -> pd.DataFrame:
-    """Tempo presente (Open-Meteo `current`) — cache de 2 min no processo."""
-    return arm.ler_tratado("clima_agora_cidade")
+def _busca_open_meteo_current() -> tuple[list[dict], str]:
+    """Consulta ao vivo o bloco `current` do Open-Meteo para as 15 cidades."""
+    linhas = []
+    for c in cid.CIDADES_SENTINELA:
+        url = (f"https://api.open-meteo.com/v1/forecast?latitude={c.latitude}"
+               f"&longitude={c.longitude}&current=temperature_2m,relative_humidity_2m,"
+               f"apparent_temperature,precipitation,weather_code&timezone={c.fuso}")
+        d = json.loads(_http_get(url).decode("utf-8"))
+        cur = d.get("current") or {}
+        if cur.get("time") is None:
+            raise ValueError("resposta sem bloco current")
+        t = pd.Timestamp(cur["time"])
+        if t.tzinfo is None:
+            t = t.tz_localize(d.get("timezone") or "UTC")
+        linhas.append({
+            "cidade": c.codigo, "nome": c.nome, "uf": c.uf, "regiao": c.regiao,
+            "emitido_em_utc": t.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "temperatura_c": cur.get("temperature_2m"),
+            "sensacao_c": cur.get("apparent_temperature"),
+            "umidade_pct": cur.get("relative_humidity_2m"),
+            "precipitacao_mm": cur.get("precipitation"),
+            "weather_code": cur.get("weather_code"),
+            "weather_texto": "",
+            "coletado_em_utc": _agora_iso(),
+            "lat_modelo": d.get("latitude"), "lon_modelo": d.get("longitude"),
+        })
+    return linhas, _agora_iso()
 
 
-@st.cache_data(ttl=180, show_spinner=False)
-def avisos_inmet() -> pd.DataFrame:
-    """Avisos do INMET (feed RSS) — cache compartilhado de 3 min."""
-    return arm.ler_tratado("inmet_avisos")
+@st.cache_data(ttl=120, show_spinner=False)
+def _busca_inmet_rss() -> tuple[list[dict], str]:
+    """Consulta ao vivo o feed RSS de avisos do INMET e devolve os itens crus."""
+    from pulso.fontes import inmet as _inmet  # parser local (stdlib, sem rede)
+    conteudo = _http_get(_inmet.URL_RSS)
+    return _inmet.parsear_rss(conteudo, _agora_iso()), _agora_iso()
+
+
+def _rotulo_frescor(meta: dict) -> tuple[str, str]:
+    """(texto do badge, chave de cor) a partir do meta de origem."""
+    minutos = meta.get("minutos")
+    tol = meta.get("tolerancia_min", 15)
+    if meta["origem"] == "ao_vivo":
+        # a função é cacheada 120 s: chamada recente = AO VIVO; reuso do cache = CACHE
+        idade = meta.get("idade_cache_s")
+        if idade is not None and idade > 1:
+            return f"CACHE ({idade / 60:.0f} min)", "CACHE"
+        return "AO VIVO", "AO_VIVO"
+    if minutos is None:
+        return "FALLBACK (sem leitura)", "FALLBACK"
+    if minutos < tol:
+        return "AO VIVO", "AO_VIVO"
+    hora = fmt_brasilia(meta.get("coletado_em_utc")).replace(" (BRT)", "")
+    return f"FALLBACK (última leitura: {hora} - {minutos:.0f} min atrás)", "FALLBACK"
+
+
+def _texto_atraso(row) -> str:
+    """Atraso nunca é exibido negativo: <= 0 vira '0 d · em dia' com a próxima publicação."""
+    try:
+        if "atraso_exibido_dias" in row and row.get("atraso_exibido_dias") is not None:
+            atraso = float(row["atraso_exibido_dias"])
+        else:
+            atraso = float(row.get("atraso_dias"))
+    except (TypeError, ValueError):
+        return "atraso: n/d"
+    if atraso <= 0:
+        pub = row.get("publicacao_esperada")
+        try:
+            pub_txt = pd.Timestamp(pub).strftime("%d/%m/%Y")
+        except (ValueError, TypeError):
+            pub_txt = "n/d"
+        return f"0 d · Em dia (próxima publicação esperada em {pub_txt})"
+    return f"atraso: {atraso:.1f} d"
+
+
+def _idade_cache_s(coletado_em_utc: str | None) -> float | None:
+    """Segundos desde a coleta que está no cache (None se não houver)."""
+    if not coletado_em_utc:
+        return None
+    try:
+        t = pd.Timestamp(coletado_em_utc)
+        if t.tzinfo is None:
+            t = t.tz_localize("UTC")
+        return max(0.0, (pd.Timestamp.now(tz="UTC") - t).total_seconds())
+    except (ValueError, TypeError):
+        return None
+
+
+def tempo_agora() -> tuple[pd.DataFrame, dict]:
+    """Tempo presente: busca ao vivo (Open-Meteo `current`), fallback no Parquet.
+
+    Devolve (df, meta) com meta["origem"] em {"ao_vivo", "cache", "fallback"}.
+    `cache` = a busca ao vivo está no cache de 2 min (dentro da tolerância);
+    `fallback` = a chamada falhou e usamos o Parquet local (dado antigo, rotulado).
+    """
+    agora_ts = pd.Timestamp.now(tz="UTC").to_pydatetime()
+    try:
+        linhas, coletado = _busca_open_meteo_current()
+        df = pd.DataFrame(linhas)
+        df["weather_texto"] = df["weather_code"].map(
+            lambda c: _texto_wmo(c))
+        minutos = 0.0
+        origem = "ao_vivo"
+    except Exception as e:  # noqa: BLE001 — rede/timeout/JSON inválido
+        df = arm.ler_tratado("clima_agora_cidade")
+        coletado = df["coletado_em_utc"].max() if not df.empty else None
+        minutos = (None if not coletado else
+                   max(0.0, (agora_ts - pd.Timestamp(coletado).to_pydatetime()).total_seconds() / 60.0))
+        origem = "fallback"
+        meta_erro = f"{type(e).__name__}: {str(e)[:120]}"
+        return df, {"origem": origem, "coletado_em_utc": coletado, "minutos": minutos,
+                    "erro": meta_erro, "tolerancia_min": TOLERANCIA_AO_VIVO["open_meteo_current"]}
+    return df, {"origem": origem, "coletado_em_utc": coletado, "minutos": minutos,
+                "erro": None, "tolerancia_min": TOLERANCIA_AO_VIVO["open_meteo_current"]}
+
+
+def _texto_wmo(code) -> str:
+    from pulso.fontes.open_meteo import texto_tempo
+    return texto_tempo(code)
+
+
+def avisos_inmet() -> tuple[pd.DataFrame, dict]:
+    """Avisos do INMET: busca ao vivo (RSS), fallback no Parquet local."""
+    agora_ts = pd.Timestamp.now(tz="UTC").to_pydatetime()
+    try:
+        itens, coletado = _busca_inmet_rss()
+        df = pd.DataFrame(itens) if itens else pd.DataFrame(
+            columns=["id", "titulo", "evento", "severidade", "status_fonte", "inicio_utc",
+                     "fim_utc", "descricao", "areas", "link", "link_grafico", "pub_date",
+                     "coletado_em_utc"])
+        return df, {"origem": "ao_vivo", "coletado_em_utc": coletado, "minutos": 0.0,
+                    "erro": None, "tolerancia_min": TOLERANCIA_AO_VIVO["inmet_avisos"]}
+    except Exception as e:  # noqa: BLE001
+        df = arm.ler_tratado("inmet_avisos")
+        coletado = df["coletado_em_utc"].max() if not df.empty else None
+        minutos = (None if not coletado else
+                   max(0.0, (agora_ts - pd.Timestamp(coletado).to_pydatetime()).total_seconds() / 60.0))
+        return df, {"origem": "fallback", "coletado_em_utc": coletado, "minutos": minutos,
+                    "erro": f"{type(e).__name__}: {str(e)[:120]}",
+                    "tolerancia_min": TOLERANCIA_AO_VIVO["inmet_avisos"]}
 
 
 def fase_atual():
@@ -245,8 +394,8 @@ elif pagina == "Brasil agora":
                "Marcadores pontuais nas 15 cidades-sentinela — NÃO há interpolação para o país inteiro.")
 
     agora_ts = pd.Timestamp.now(tz="UTC").to_pydatetime()
-    agora = tempo_agora()
-    avisos = avisos_inmet()
+    agora, meta_agora = tempo_agora()
+    avisos, meta_avisos = avisos_inmet()
 
     # ---- 1) Tempo presente -------------------------------------------------
     st.subheader("Tempo presente — 15 cidades-sentinela")
@@ -255,16 +404,20 @@ elif pagina == "Brasil agora":
     else:
         coleta_max = agora["coletado_em_utc"].max()
         emis_max = agora["emitido_em_utc"].max()
-        fr = q.estado_frescor("open_meteo_current", emis_max, coleta_max, agora_ts)
+        meta_agora["idade_cache_s"] = _idade_cache_s(meta_agora.get("coletado_em_utc"))
+        texto_badge, chave_cor = _rotulo_frescor(meta_agora)
         c0 = st.columns([2, 2, 3, 3])
-        c0[0].markdown(badge_frescor(fr["estado"]), unsafe_allow_html=True)
-        c0[1].caption(f"idade da coleta: {fr['minutos_desde_coleta']} min "
-                      f"(tolerância {fr['tolerancia_min']} min)")
+        c0[0].markdown(badge(texto_badge, COR_FRESCOR.get(chave_cor, "#868e96")),
+                       unsafe_allow_html=True)
+        c0[1].caption(f"origem: {meta_agora['origem']} · tolerância "
+                      f"{meta_agora['tolerancia_min']} min")
         c0[2].caption(f"emitido pela fonte: {fmt_brasilia(emis_max)}")
         c0[3].caption(f"coletado pelo sistema: {fmt_brasilia(coleta_max)}")
-        if fr["estado"] == "DESATUALIZADO":
-            st.warning(f"Leitura com {fr['minutos_desde_coleta']} min — acima da tolerância de "
-                       f"{fr['tolerancia_min']} min. Dado DESATUALIZADO.")
+        if meta_agora["origem"] == "fallback":
+            st.warning(f"Busca ao vivo falhou ({meta_agora.get('erro')}). Exibindo o último "
+                       "Parquet local — dado antigo, rotulado como FALLBACK, não é tempo real.")
+        elif meta_agora["origem"] == "cache":
+            st.caption(f"Resposta ao vivo em cache de 2 min ({meta_agora['minutos']:.0f} min).")
         st.caption("Cobertura: 15 pontos (capitais-sentinela). Cada marcador é a leitura do "
                    "modelo para aquele ponto; o mapa não representa o território todo.")
 
@@ -316,16 +469,18 @@ elif pagina == "Brasil agora":
         st.info("Sem avisos na tabela tratada. Rode `python scripts/coletar.py inmet`.")
     else:
         coleta_av = avisos["coletado_em_utc"].max()
-        fr_av = q.estado_frescor("inmet_avisos", coleta_av, coleta_av, agora_ts)
+        meta_avisos["idade_cache_s"] = _idade_cache_s(meta_avisos.get("coletado_em_utc"))
+        texto_badge_av, chave_cor_av = _rotulo_frescor(meta_avisos)
         ca = st.columns([2, 2, 3, 3])
-        ca[0].markdown(badge_frescor(fr_av["estado"]), unsafe_allow_html=True)
-        ca[1].caption(f"coletado há {fr_av['minutos_desde_coleta']} min "
-                      f"(tolerância {fr_av['tolerancia_min']} min)")
+        ca[0].markdown(badge(texto_badge_av, COR_FRESCOR.get(chave_cor_av, "#868e96")),
+                       unsafe_allow_html=True)
+        ca[1].caption(f"origem: {meta_avisos['origem']} · tolerância "
+                      f"{meta_avisos['tolerancia_min']} min")
         ca[2].caption(f"coletado pelo sistema: {fmt_brasilia(coleta_av)}")
         ca[3].caption(f"avisos no feed: {len(avisos)}")
-        if fr_av["estado"] == "DESATUALIZADO":
-            st.warning(f"Feed coletado há {fr_av['minutos_desde_coleta']} min — acima da "
-                       f"tolerância de {fr_av['tolerancia_min']} min. Dado DESATUALIZADO.")
+        if meta_avisos["origem"] == "fallback":
+            st.warning(f"Busca ao vivo do RSS falhou ({meta_avisos.get('erro')}). Exibindo o "
+                       "último Parquet local — rotulado como FALLBACK, não é tempo real.")
         lista = avisos.to_dict("records")
         inmet.marcar_vigencia(lista, agora_ts)
         vigentes = [a for a in lista if a["vigente"]]
@@ -428,6 +583,13 @@ elif pagina == "Monitor Brasil":
     st.title("Monitor Brasil — 15 cidades-sentinela")
     st.caption("3 capitais por região geográfica. Capitais não representam a região inteira; "
                "fonte Open-Meteo (reanálise ERA5), não estação oficial.")
+    _cli_ult = tabela("clima_cidade_dia")
+    _ult_data = pd.to_datetime(_cli_ult["data_local"]).max() if not _cli_ult.empty else None
+    if _ult_data is not None:
+        st.caption(f"Última data disponível: {_ult_data.strftime('%d/%m/%Y')} "
+                   "(latência esperada de 5 dias da reanálise ERA5 — ECMWF/Copernicus). "
+                   "É por isso que o Monitor Brasil nunca mostra 'ontem': a reanálise "
+                   "publica com ~5 dias de atraso por construção.")
     cli = tabela("clima_cidade_dia")
     prev = tabela("previsao_cidade_dia")
     if cli.empty:
@@ -460,7 +622,8 @@ elif pagina == "Monitor Brasil":
     ult = ult.merge(coords, left_on="cidade", right_on="codigo", how="left")
     fig = px.scatter_map(ult, lat="latitude", lon="longitude", hover_name="nome",
                          color="chuva_mm", size="chuva_30d" if "chuva_30d" in ult else "chuva_mm",
-                         color_continuous_scale="Blues", zoom=3, height=520,
+                         color_continuous_scale="Blues", zoom=3.4, height=520,
+                         center={"lat": -15.0, "lon": -52.0},
                          map_style="carto-darkmatter",
                          title="Cidades-sentinela — chuva diária recente (mm)")
     fig.update_layout(template="plotly_dark", margin=dict(l=0, r=0, t=40, b=0))
@@ -500,6 +663,12 @@ elif pagina == "Monitor Brasil":
 elif pagina == "Inteligência ambiental":
     st.title("Inteligência ambiental")
     st.caption("Anomalias, percentis e índice experimental. Metodologia em docs/metodologia.md.")
+    _amb = tabela("clima_cidade_dia")
+    if not _amb.empty:
+        _amb_ult = pd.to_datetime(_amb["data_local"]).max()
+        st.caption(f"Fonte de chuva/temperatura: reanálise ERA5 (Open-Meteo). Última data "
+                   f"disponível: {_amb_ult.strftime('%d/%m/%Y')} — latência esperada de 5 dias "
+                   "da reanálise (ECMWF/Copernicus): a reanálise não é dado de hoje.")
     cli = tabela("clima_anomalias_cidade_dia")
     if cli.empty:
         st.warning("Sem dados de anomalias. Rode `python scripts/reconstruir.py`.")
@@ -634,7 +803,7 @@ elif pagina == "Observabilidade dos dados":
         c[2].caption(f"ref.: {row.get('referencia', 'n/d')}")
         c[3].caption(f"fim: {row.get('fim_periodo', 'n/d')} · pub. esperada: {row.get('publicacao_esperada', 'n/d')}")
         c[4].caption(f"última coleta: {str(row.get('ultima_coleta_utc', 'n/d'))[:16]}")
-        c[5].caption(f"atraso: {row['atraso_dias']} d")
+        c[5].caption(_texto_atraso(row))
     st.subheader("Execuções do pipeline")
     ex = tabela("execucoes_pipeline")
     if not ex.empty:

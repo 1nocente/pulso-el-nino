@@ -155,7 +155,9 @@ def avaliar_fonte(fonte: str, referencia: str | None, ultima_coleta_utc: str | N
     else:
         estado = "DEGRADADO"
     base.update({"fim_periodo": fim.date().isoformat(), "publicacao_esperada": pub.date().isoformat(),
-                 "atraso_dias": round(atraso, 2), "estado": estado})
+                 "atraso_dias": round(atraso, 2),
+                 "atraso_exibido_dias": round(max(0.0, atraso), 2),
+                 "estado": estado})
     return base
 
 

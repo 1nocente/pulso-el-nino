@@ -1,4 +1,7 @@
-# 🌊 Pulso El Niño
+# Pulso El Niño
+
+🌐 **Dashboard ao vivo:** https://pulso-el-nino.streamlit.app/
+📂 **Repositório GitHub:** https://github.com/1nocente/pulso-el-nino
 
 **Plataforma brasileira de inteligência climática e monitoramento NOC.**
 
@@ -63,7 +66,7 @@ Falhas e frescor ─────────────────────
 
 ## Stack (custo zero)
 
-Python 3.12 · pandas · NumPy · SciPy · statsmodels · scikit-learn · PyArrow/Parquet ·
+Python 3.12 · pandas · NumPy · SciPy · scikit-learn · PyArrow/Parquet ·
 Streamlit · Plotly · GitHub Actions · Streamlit Community Cloud. Sem chave de API,
 sem cartão, sem LLM obrigatório.
 
