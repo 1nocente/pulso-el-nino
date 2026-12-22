@@ -36,8 +36,12 @@ período de referência e limitações declarados. **Associação não é causal
   longa, retorna NaN — nunca inventa SPI com série curta.
 - **Série usada:** CHIRPS v3.0 mensal (1997-01 → 2026-11, 359 meses, 15 cidades), agregada
   por cidade (pixel + vizinhança 3×3, mediana). Climatologia 1991–2020 por mês do ano.
-  SPI-3/6/12 calculados com amostra ≥ 30 valores (não usa janela curta).
-  Implementação didática: validar contra o produto do CHC antes de uso oficial.
+- **Ajuste por mês final (corrigido):** Gamma de 2 parâmetros ajustada **separadamente
+  para cada mês calendário do acumulado** (jan, fev, …), com amostra mínima de **20 anos
+  por mês** e correção de Thom para zeros; meses com amostra insuficiente ficam NaN.
+  Antes o ajuste era único para toda a série (misturava sazonalidade).
+- **Status:** **índice experimental de seca (SPI)** — ainda **não validado** contra o
+  produto do Climate Hazards Center; não é chamado de SPI oficial.
 
 ## 4. Correlação com defasagem (ENSO × Brasil)
 
@@ -47,7 +51,8 @@ período de referência e limitações declarados. **Associação não é causal
 - Limitações: amostra pequena e autocorrelação inflam dependência temporal;
   múltiplos testes não corrigidos → **exploração**, nunca prova causal.
 - Implementado com a série longa CHIRPS (30 anos): `correlacao_defasagem_longa`
-  (n ≥ 24 satisfeito; ex.: Belém r ≈ −0,3 em lag 0–3). Ainda é **exploração**: sem
+  (n ≥ 24 satisfeito; ex.: Belém r ≈ −0,3 em lag 0–3). Só usa **meses consecutivos**:
+  uma lacuna não é transformada em defasagem errada. Ainda é **exploração**: sem
   correção para múltiplos testes e com autocorrelação — não é prova causal.
 
 ## 5. Índice experimental por setor (0–100)
@@ -89,12 +94,16 @@ heurísticas, não oficiais. Versão atual: `indice-v1`.
 - Regressão: MAE, RMSE, R² quando fizer sentido. Classificação: precisão, recall,
   F1, PR-AUC, matriz de confusão, calibração. Sem meta arbitrária de acurácia.
 - **Resultado negativo é resultado** e é publicado como experimento.
-- **Resultado do primeiro backtest (2026-12-22):** ElasticNet com RONI defasado 0–6
-  meses vs. baseline climatologia, previsão de anomalia de chuva mensal (CHIRPS) em 15
-  cidades, teste nos últimos 25% (~88 meses), rolling-origin com re-treino anual.
-  MAE médio baseline 51,61 mm → modelo 51,08 mm (**ganho de 1,0%**); 9/15 cidades
-  venceram o baseline, 6 perderam. R² próximo de zero. **Conclusão: experimento com
-  ganho marginal — NÃO promovido a produto.** Nada é "previsão oficial".
+- **Backtest corrigido (2026-12-22):** ElasticNet vs. baseline climatologia 1991–2020,
+  anomalia de chuva mensal (CHIRPS) em 15 cidades, teste nos últimos 25% (~88 meses),
+  rolling-origin com re-treino anual. Correções desta rodada: (a) o RONI usado na origem
+  t é o **último já publicado** até o fim do mês t (publicação esperada = fim do trimestre
+  + 15 d → defasagem efetiva de ~2 meses sobre o rótulo), aplicado a treino e teste;
+  (b) features padronizadas com `StandardScaler` ajustado **só no treino** de cada origem;
+  (c) baseline = anomalia 0 (= climatologia 1991–2020). Resultado: MAE médio baseline
+  51,61 mm → modelo 51,06 mm (**ganho de 1,1%**); 9/15 cidades venceram, 6 perderam;
+  R² ≈ 0. **Conclusão: experimento com ganho marginal — NÃO promovido a produto.**
+  Resultado negativo/marginal é publicado como resultado. Nada é "previsão oficial".
 
 ## 7. Limites gerais
 

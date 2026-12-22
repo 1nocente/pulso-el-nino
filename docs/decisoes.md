@@ -11,7 +11,7 @@ anteriores, **este documento (e o blueprint v2.0) vence**.
 | Hospedagem | **Streamlit Community Cloud** | Gratuito para app público; documentar hibernação |
 | Coleta | **GitHub Actions agendado** | Gratuito em repo público; cron não é SLA e pode atrasar |
 | Clima Brasil MVP | **Open-Meteo** (previsão + arquivo ERA5) em 15 cidades-sentinela | Sem chave, uso não comercial; é modelo/reanálise, rotulado como tal |
-| Chuva histórica longa | **CHIRPS** condicional (fase científica) | Excelente para SPI/histórico, mas raster pesado: só agregados, após viabilidade |
+| Chuva histórica longa | **CHIRPS v3.0 conectado** (só agregado por cidade; raster nunca vai ao repo) | 30 anos, 15 cidades, 359 meses; SPI experimental e correlação |
 | Estações reais | **INMET** condicional | Dado bruto com falhas e acesso a verificar; não bloquear o MVP |
 | Satélite chuva | **NASA GPM IMERG** opcional | Cadastro/latência a verificar; secundário |
 | Energia | **ONS** (EAR/ENA por subsistema) no MVP | Aberto, diário, direto ao ponto; EAR/ENA não medem apagão |
@@ -36,10 +36,14 @@ dado mensal, chamar índice heurístico de probabilidade de enchente/incêndio/a
   indisponível.
 - **Incidente técnico automático** só quando o estado é `DEGRADADO` (evita ruído de
   atraso esperado de reanálise). Severidade escala com atraso/cadência.
-- **Índice `seca_calor_fogo` por cidade** fica `DADOS_INSUFICIENTES` porque o fogo é
-  por estado e a janela de chuva é curta — comportamento correto (nunca verde).
-- **Correlação com defasagem** fica com `n_suficiente=False` no MVP (janela curta);
-  entra com série longa (CHIRPS) sem mudar o código.
+- **Índice por cidade** (`chuva_intensa`, `seca_calor_fogo`) fica `DADOS_INSUFICIENTES`:
+  a janela de reanálise tem ~40 dias, sem 30 dias completos nem histórico de 365 dias
+  para percentil/p95 — comportamento correto (nunca verde). O score de dias quentes foi
+  corrigido (fração observada ÷ 5% esperado), sem a divisão pela própria contagem.
+- **Saúde NOC** usa 4 datas e mede atraso desde a publicação esperada; RONI de SON/2026
+  em 22/12/2026 é SAUDAVEL. CHIRPS entrou na saúde das fontes.
+- **Retenção** aplicada em `reconstruir.py` (INPE 30 d, previsões 5 emissões, execuções
+  180 d, manifesto 1 linha/arquivo) e derivadas substituídas por inteiro.
 - **Snapshot bruto**: fontes pequenas (NOAA, ONS anual, INPE diário) em `data/bruto/`
   com `manifesto.jsonl` (sha256, url, timestamp, bytes). Reanálise Open-Meteo só em
   tratado (não guardamos HTML/páginas digitais).

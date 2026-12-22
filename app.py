@@ -73,8 +73,28 @@ def fase_atual():
     if r.empty:
         return None
     ult = r.iloc[-1]
+    episodios = an.episodios_enso(r, indice="roni")
+    vigente = None
+    if not episodios.empty:
+        ep = episodios.sort_values("fim").iloc[-1]
+        if str(ep["fim"]) == str(ult["referencia"]):
+            vigente = ep
     return {"valor": float(ult["valor_c"]), "ref": str(ult["referencia"]),
-            "fase": an.classificar_enso(float(ult["valor_c"]))}
+            "fase": an.classificar_enso(float(ult["valor_c"])),
+            "episodio": vigente}
+
+
+def texto_fase(f) -> str:
+    """Deixa explícito: episódio confirmado pela regra de 5 sobreposições ou
+    apenas o limiar atingido no último RONI."""
+    if not f:
+        return "sem dado ENSO"
+    if f.get("episodio") is not None:
+        ep = f["episodio"]
+        return (f"EPISÓDIO CONFIRMADO de {ep['fase']} (5 sobreposições consecutivas: "
+                f"{ep['inicio']} → {ep['fim']}, pico {float(ep['pico']):+.2f} °C)")
+    return ("APENAS LIMIAR ATINGIDO no último RONI — não há episódio confirmado "
+            "pela regra de 5 sobreposições consecutivas")
 
 
 # --------------------------------------------------------------------------
@@ -105,6 +125,7 @@ if pagina == "Visão geral":
     if f:
         c1.metric("RONI vigente", f"{f['valor']:+.2f} °C", f"ref. {f['ref']}")
         c1.markdown(badge(f["fase"], COR_FASE.get(f["fase"], "#495057")), unsafe_allow_html=True)
+        c1.caption(texto_fase(f))
     else:
         c1.metric("RONI vigente", "n/d")
     cli = tabela("clima_anomalias_cidade_dia")
@@ -143,14 +164,21 @@ if pagina == "Visão geral":
             for _, row in saude.iterrows():
                 st.markdown(f"**{row['fonte']}** — " + badge(row["estado"], COR_ESTADO.get(row["estado"], "#495057")),
                             unsafe_allow_html=True)
-                st.caption(f"última referência válida: {row['ultima_coleta_valida']} · atraso {row['atraso_dias']} d")
+                st.caption(f"ref. {row.get('referencia', row.get('ultima_coleta_valida'))} · "
+                           f"fim {row.get('fim_periodo', 'n/d')} · pub. esperada "
+                           f"{row.get('publicacao_esperada', 'n/d')} · coleta "
+                           f"{str(row.get('ultima_coleta_utc', 'n/d'))[:10]} · "
+                           f"atraso {row['atraso_dias']} d")
             st.caption("Estados calculados por cadência esperada (fonte mensal não fica indisponível por não "
                        "atualizar ontem). ONS/INPE/open_meteo seguem o calendário de publicação de cada fonte.")
     st.subheader("Resumo do Brasil (última observação por cidade)")
     if not cli.empty:
         ult = cli.sort_values("data").groupby("cidade").tail(1).sort_values("chuva_30d", ascending=False)
-        st.dataframe(ult[["cidade", "data", "chuva_30d", "anomalia_chuva_dia", "temp_max_c",
-                          "anomalia_temp_max", "percentil_chuva_dia"]].round(1), width="stretch", hide_index=True)
+        num = ["chuva_30d", "anomalia_chuva_dia", "temp_max_c", "anomalia_temp_max",
+               "percentil_chuva_dia"]
+        vis = ult[["cidade", "data"] + num].copy()
+        vis[num] = vis[num].astype(float).round(1)
+        st.dataframe(vis, width="stretch", hide_index=True)
 
 # --------------------------------------------------------------------------
 # 2. Monitor ENSO
@@ -171,7 +199,8 @@ elif pagina == "Monitor ENSO":
         fig.update_layout(template="plotly_dark", height=420)
         st.plotly_chart(fig, width="stretch")
         st.caption(f"Último valor: {r.iloc[-1]['valor_c']:+.2f} °C em {r.iloc[-1]['referencia']} · "
-                   f"fase: {an.classificar_enso(float(r.iloc[-1]['valor_c']))} · Fonte: NOAA/CPC.")
+                   f"fase: {an.classificar_enso(float(r.iloc[-1]['valor_c']))} · Fonte: NOAA/CPC. "
+                   f"{texto_fase(fase_atual())}.")
     with abas[1]:
         o = enso[enso["indice"] == "oni"].sort_values("referencia")
         o["data"] = pd.to_datetime(o["referencia"] + "-01")
@@ -282,17 +311,18 @@ elif pagina == "Inteligência ambiental":
     ult = cli.sort_values("data").groupby("nome").tail(1).sort_values("anomalia_temp_max")
     fig = px.bar(ult, x="anomalia_temp_max", y="nome", orientation="h",
                  color="anomalia_temp_max", color_continuous_scale="RdYlBu_r",
-                 title="Anomalia da temp. máxima vs média do mês (janela ERA5)")
+                 title="Diferença vs média da janela curta (~40 dias) — NÃO é climatologia histórica")
     fig.update_layout(template="plotly_dark", height=460)
     st.plotly_chart(fig, width="stretch")
     st.subheader("Percentil de chuva diária (última observação)")
     fig2 = px.bar(ult.sort_values("percentil_chuva_dia"), x="percentil_chuva_dia", y="nome",
                   orientation="h", color="percentil_chuva_dia", color_continuous_scale="Blues",
-                  title="Percentil empírico da chuva do dia dentro da janela")
+                  title="Percentil empírico dentro da janela curta (~40 dias)")
     fig2.update_layout(template="plotly_dark", height=460)
     st.plotly_chart(fig2, width="stretch")
-    st.caption("Janela curta (~40 dias): climatologia e percentis são limitados e declarados. "
-               "SPI-3/6/12 e CHIRPS são fase posterior (série longa validada).")
+    st.caption("Janela curta (~40 dias): percentis e diferenças são vs. a média da janela — NÃO são "
+               "climatologia histórica. Para seca histórica use o SPI experimental (CHIRPS, 30 anos) "
+               "no Laboratório ML.")
     st.subheader("Índice experimental por setor")
     idx = tabela("indice_setor_dia")
     if idx.empty:
@@ -357,16 +387,28 @@ elif pagina == "Centro de incidentes":
         st.info("Nenhum episódio de seca (SPI-3 ≤ −1) registrado no histórico recente.")
     else:
         st.dataframe(amb[["id", "tipo", "escopo", "severidade", "status", "detectado_em",
-                          "encerrado_em", "descricao"]], use_container_width=True, hide_index=True)
+                          "encerrado_em", "descricao"]], width="stretch", hide_index=True)
         st.caption("Histerese: entra com SPI-3 ≤ −1,0 e recupera com SPI-3 > −0,5. Episódio "
                    "observado, não desastre confirmado. Fonte: CHIRPS v3.0.")
     st.subheader("Incidentes ambientais observados (fogo)")
     fogo = tabela("fogo_dia")
     if not fogo.empty:
-        d = fogo.sort_values("focos", ascending=False).head(10)
-        st.dataframe(d[["data", "estado", "bioma", "focos", "satelites_referencia"]],
-                     width="stretch", hide_index=True)
-        st.caption("Foco de calor = pixel quente de satélite (INPE). Não é incêndio confirmado nem área queimada.")
+        if "parcial" not in fogo.columns:
+            fogo["parcial"] = False
+        parciais = fogo[fogo["parcial"].astype(bool)]
+        completos = fogo[~fogo["parcial"].astype(bool)]
+        if not parciais.empty:
+            st.info(f"Excluído do ranking: {parciais['data'].nunique()} dia(s) parcial(is) "
+                    f"({', '.join(sorted(parciais['data'].astype(str).unique()))}) — arquivo do dia em "
+                    "andamento no INPE, não comparável com dia completo.")
+        if completos.empty:
+            st.info("Nenhum dia completo de focos disponível para ranking.")
+        else:
+            d = completos.sort_values("focos", ascending=False).head(10)
+            st.dataframe(d[["data", "estado", "bioma", "focos", "satelites_referencia"]],
+                         width="stretch", hide_index=True)
+        st.caption("Foco de calor = pixel quente de satélite (INPE). Não é incêndio confirmado nem área queimada. "
+                   "Ranking usa apenas dias completos (parcial=True fica fora).")
 
 # --------------------------------------------------------------------------
 # 7. Observabilidade dos dados
@@ -377,13 +419,17 @@ elif pagina == "Observabilidade dos dados":
     if saude.empty:
         st.warning("Sem dados de saúde. Rode `python scripts/reconstruir.py`.")
         st.stop()
+    st.caption("Quatro datas separadas: referência (período do dado), fim do período, "
+               "publicação esperada (fim + defasagem da fonte) e última coleta bem-sucedida. "
+               "O atraso é medido desde a publicação esperada.")
     for _, row in saude.iterrows():
-        c = st.columns([2, 1, 1, 1, 1])
+        c = st.columns([2, 1, 2, 2, 2, 1])
         c[0].markdown(f"**{row['fonte']}**")
         c[1].markdown(badge(row["estado"], COR_ESTADO.get(row["estado"], "#495057")), unsafe_allow_html=True)
-        c[2].caption(f"última válida: {row['ultima_coleta_valida']}")
-        c[3].caption(f"atraso: {row['atraso_dias']} d")
-        c[4].caption(f"cadência: {row['cadencia_esperada_dias']} d")
+        c[2].caption(f"ref.: {row.get('referencia', 'n/d')}")
+        c[3].caption(f"fim: {row.get('fim_periodo', 'n/d')} · pub. esperada: {row.get('publicacao_esperada', 'n/d')}")
+        c[4].caption(f"última coleta: {str(row.get('ultima_coleta_utc', 'n/d'))[:16]}")
+        c[5].caption(f"atraso: {row['atraso_dias']} d")
     st.subheader("Execuções do pipeline")
     ex = tabela("execucoes_pipeline")
     if not ex.empty:
@@ -411,10 +457,11 @@ elif pagina == "Laboratório ML":
             d = cor[cor["cidade"] == sel].sort_values("lag")
             st.dataframe(d[["lag", "r", "n", "p"]].round(3), width="stretch", hide_index=True)
             st.caption("Correlação de Pearson com remoção da média mensal (sazonalidade). "
-                       "Exploração; não é causalidade. Defasagem em meses (ENSO em t × clima em t+lag).")
+                       "Exploração; não é causalidade. Defasagem em meses (ENSO em t × clima em t+lag), "
+               "somente em meses consecutivos (lacuna não vira defasagem errada).")
         else:
             st.info("Nenhuma cidade com série mensal suficiente (n≥24) para correlação com defasagem. "
-                    "A janela de clima do MVP é curta (~40 dias); a correlação robusta entra com a série longa (CHIRPS).")
+                "A série longa vem do CHIRPS v3.0 (1997–2026) e só usa meses consecutivos.")
     st.subheader("Modelos e métricas (backtest cronológico)")
     resumo_ml = tabela("modelos_resumo")
     met = tabela("modelos_metricas")
@@ -429,13 +476,16 @@ elif pagina == "Laboratório ML":
         c[3].metric("MAE médio (modelo)", f"{r0['mae_medio_modelo']:.1f} mm")
         st.caption(f"Cidades que venceram o baseline: {r0['venceram']}/{r0['cidades']} · "
                    f"ganho médio de MAE: {r0.get('ganho_mae_pct', 0):+.1f}% · "
-                   f"status: {r0['status']} · avaliado em {r0['data_avaliacao']}")
+                   f"status: {r0['status']} · avaliado em {r0['data_avaliacao']}. "
+                   "RONI usado = último já publicado na data de origem (defasagem real de publicação), "
+                   "features padronizadas só no treino de cada origem, sem vazamento de futuro.")
         st.dataframe(met[["cidade", "n_treino", "n_teste", "mae_baseline", "mae_modelo",
                           "r2_baseline", "r2_modelo", "venceu_baseline", "status"]],
-                     use_container_width=True, hide_index=True)
-        st.caption("Ganho médio pequeno (MAE ~1%). O modelo é **experimento**: só vira produto se vencer o "
-                   "baseline em backtest rolling-origin com margem clara. Resultado negativo é publicado. "
-                   "Previsão de t+1 usa apenas informação até t (sem vazamento de futuro).")
+                     width="stretch", hide_index=True)
+        st.caption("Ganho marginal (~1% de MAE) e R² perto de zero: o modelo é **experimento**, NÃO "
+                   "promovido a produto. Só viraria produto se vencesse o baseline com margem clara. "
+                   "Resultado negativo é publicado como resultado. Sem vazamento de futuro: previsão de "
+                   "t+1 usa apenas o RONI já publicado no fim do mês t.")
     st.subheader("SPI-3/6/12 e anomalia mensal (CHIRPS v3.0, 1997–2026)")
     spi = tabela("chuva_mensal_spi")
     if spi.empty:
@@ -449,16 +499,18 @@ elif pagina == "Laboratório ML":
                 fig.add_trace(go.Scatter(x=dspi["referencia"], y=dspi[col], name=nome))
         fig.add_hline(y=0, line_color="#868e96")
         fig.add_hline(y=-1, line_dash="dash", line_color="#d9480f")
-        fig.update_layout(template="plotly_dark", height=380, title="SPI — seca meteorológica (Gamma, Normal(0,1))")
-        st.plotly_chart(fig, use_container_width=True)
+        fig.update_layout(template="plotly_dark", height=380,
+                          title="SPI experimental — seca meteorológica (Gamma por mês final, Normal(0,1))")
+        st.plotly_chart(fig, width="stretch")
         u = dspi.iloc[-1]
         st.caption(f"Último mês {u['referencia']}: chuva {u['chuva_mensal_mm']:.1f} mm · "
                    f"anomalia {u['anomalia_mm']:+.1f} mm ({u['anomalia_pct']:+.0f}% vs 1991–2020) · "
                    f"SPI-3 {u['spi3']:+.2f} · SPI-6 {u['spi6']:+.2f} · SPI-12 {u['spi12']:+.2f}. "
-                   "SPI < −1 indica seca moderada; é implementação didática (validar contra o CHC).")
+                   "SPI < −1 indica seca moderada; é índice EXPERIMENTAL (Gamma ajustada por mês final do acumulado, "
+                   "amostra mínima de 20 anos por mês) — ainda NÃO validado contra o produto do CHC.")
         st.dataframe(dspi.tail(12)[["referencia", "chuva_mensal_mm", "climatologia_1991_2020",
                                      "anomalia_mm", "spi3", "spi6", "spi12"]].round(1),
-                     use_container_width=True, hide_index=True)
+                     width="stretch", hide_index=True)
 
 # --------------------------------------------------------------------------
 # 9. Metodologia e fontes
@@ -475,17 +527,25 @@ método e estado de saúde da coleta.
 | NOAA/CPC | RONI, ONI, semanal Niño | índice oficial | domínio público |
 | Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
 | ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
-| INPE Queimadas | focos de calor | satélite (pixel quente) | atribuição INPE |
+| INPE Queimadas | focos de calor (só dias completos) | satélite (pixel quente) | atribuição INPE |
+| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI experimental) | satélite + estações | CC BY 4.0 |
 
 ### Métodos
 - **Classificação ENSO:** limiar ±0,5 °C por 5 sobreposições consecutivas (regra NOAA).
 - **Anomalia:** valor − climatologia do mês do ano (sazonalidade sempre considerada).
 - **Z robusto:** (x − mediana) / (1,4826 × MAD); MAD zero → não calculado.
 - **Percentil histórico:** empírico, local, por estação do ano.
-- **SPI-3/6/12:** só com série longa validada (CHIRPS) — fase posterior.
+- **SPI-3/6/12 (experimental):** CHIRPS v3.0 (1997–2026), Gamma de 2 parâmetros ajustada
+  SEPARADAMENTE por mês final do acumulado, amostra mínima de 20 anos por mês, correção de
+  Thom para zeros. **Não validado contra o produto do CHC** → tratado como índice
+  experimental de seca, não oficial.
+- **Correlação com defasagem:** Pearson com remoção da média mensal, só em meses
+  consecutivos; exploração, não causalidade.
+- **ML:** backtest rolling-origin; RONI usado = último já publicado na data de origem
+  (defasagem real de publicação), features padronizadas no treino, baseline = climatologia
+  1991–2020. Resultado atual: ganho marginal (~1% MAE) → experimento, não promovido.
 - **Índice experimental:** média ponderada de componentes normalizados 0–100, cobertura ≥ 80%
   e essenciais presentes; senão "dados insuficientes". Faixas heurísticas, não oficiais.
-- **Correlação com defasagem:** Pearson com remoção da média mensal; exploração, não causalidade.
 
 ### Limites
 - Projeto experimental de portfólio. **Não é alerta oficial.**

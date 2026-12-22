@@ -44,18 +44,21 @@ def reconstruir_clima() -> pd.DataFrame:
     partes = []
     for cidade, g in cli.groupby("cidade"):
         g = g.sort_values("data").reset_index(drop=True)
-        g["chuva_30d"] = g["chuva_mm"].rolling(30, min_periods=20).sum()
-        g["chuva_7d"] = g["chuva_mm"].rolling(7, min_periods=5).sum()
-        # climatologia mensal dentro da janela
-        clim_chuva = g.groupby("mes")["chuva_mm"].transform("mean")
-        clim_tmax = g.groupby("mes")["temp_max_c"].transform("mean")
-        clim_tmin = g.groupby("mes")["temp_min_c"].transform("mean")
-        g["anomalia_chuva_dia"] = g["chuva_mm"] - clim_chuva
-        g["anomalia_temp_max"] = g["temp_max_c"] - clim_tmax
-        g["anomalia_temp_min"] = g["temp_min_c"] - clim_tmin
+        # chuva_30d só com 30 dias completos (sem min_periods=20: janela parcial não é 30 dias)
+        g["chuva_30d"] = g["chuva_mm"].rolling(30, min_periods=30).sum()
+        g["chuva_7d"] = g["chuva_mm"].rolling(7, min_periods=7).sum()
+        # referência "do período" (não é climatologia histórica): média dentro da janela curta.
+        # Colunas renomeadas para deixar explícito que é média da janela (~40 dias).
+        ref_chuva = g.groupby("mes")["chuva_mm"].transform("mean")
+        ref_tmax = g.groupby("mes")["temp_max_c"].transform("mean")
+        ref_tmin = g.groupby("mes")["temp_min_c"].transform("mean")
+        g["anomalia_chuva_dia"] = g["chuva_mm"] - ref_chuva
+        g["anomalia_temp_max"] = g["temp_max_c"] - ref_tmax
+        g["anomalia_temp_min"] = g["temp_min_c"] - ref_tmin
         g["percentil_chuva_dia"] = g["chuva_mm"].rank(pct=True) * 100.0
         g["p95_temp_max"] = g["temp_max_c"].quantile(0.95)
         g["p99_chuva"] = g["chuva_mm"].quantile(0.99)
+        g["n_dias_janela"] = len(g)
         partes.append(g)
     out = pd.concat(partes, ignore_index=True)
     arm.salvar_tratado("clima_anomalias_cidade_dia", out,
@@ -77,7 +80,8 @@ def reconstruir_metricas_regionais(clima_anom: pd.DataFrame) -> pd.DataFrame:
             "valor": float(ult["chuva_mm"]), "climatologia": float(g["chuva_mm"].mean()),
             "anomalia": float(ult["anomalia_chuva_dia"]),
             "percentil": float(ult["percentil_chuva_dia"]),
-            "fonte": "open_meteo", "metodologia": "anomalia vs média mensal da janela (reanálise ERA5)",
+            "fonte": "open_meteo",
+            "metodologia": "média da janela curta (~40 dias), NÃO climatologia histórica; reanálise ERA5",
         })
         linhas.append({
             "tipo_regiao": "cidade", "codigo_regiao": cidade, "variavel": "temp_max_c",
@@ -86,7 +90,8 @@ def reconstruir_metricas_regionais(clima_anom: pd.DataFrame) -> pd.DataFrame:
             "valor": float(ult["temp_max_c"]), "climatologia": float(g["temp_max_c"].mean()),
             "anomalia": float(ult["anomalia_temp_max"]),
             "percentil": float(g["temp_max_c"].rank(pct=True).iloc[-1] * 100),
-            "fonte": "open_meteo", "metodologia": "anomalia vs média mensal da janela (reanálise ERA5)",
+            "fonte": "open_meteo",
+            "metodologia": "média da janela curta (~40 dias), NÃO climatologia histórica; reanálise ERA5",
         })
     out = pd.DataFrame(linhas)
     arm.salvar_tratado("metricas_regionais", out, chave=["codigo_regiao", "variavel"])
@@ -123,66 +128,98 @@ def reconstruir_correlacao() -> pd.DataFrame:
     return out
 
 
+def marcar_fogo_parcial() -> pd.DataFrame:
+    """Garante a coluna `parcial` em fogo_dia: um dia igual a hoje (UTC) está em
+    andamento no INPE e não pode entrar em rankings nem comparações."""
+    fogo = arm.ler_tratado("fogo_dia")
+    if fogo.empty:
+        return fogo
+    hoje = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
+    fogo = fogo.copy()
+    fogo["data"] = fogo["data"].astype(str)
+    if "parcial" in fogo.columns:
+        fogo["parcial"] = fogo["parcial"].astype(bool) | (fogo["data"] == hoje)
+    else:
+        fogo["parcial"] = fogo["data"] == hoje
+    arm.salvar_tratado("fogo_dia", fogo, chave=["data", "estado", "bioma"])
+    return fogo
+
+
 def reconstruir_saude_e_incidentes() -> pd.DataFrame:
-    """Calcula `saude_fontes` e registra incidentes técnicos por regra."""
+    """Calcula `saude_fontes` (4 datas separadas) e registra incidentes técnicos.
+
+    Para cada fonte: `referencia` (último período), `fim_periodo`,
+    `publicacao_esperada`, `ultima_coleta_utc` (quando a coleta rodou com sucesso)
+    e `atraso_dias` medido desde a PUBLICAÇÃO ESPERADA — não desde o início do
+    período. RONI de SON/2026 consultado em 22/12/2026 é SAUDAVEL.
+    """
     execu = arm.ler_tratado("execucoes_pipeline")
-    agora = pd.Timestamp.now(tz="UTC")
+    agora = pd.Timestamp.now(tz="UTC").to_pydatetime()
     linhas_saude, incidentes = [], []
-    # mapa de última referência válida por fonte a partir das tabelas tratadas
     enso = arm.ler_tratado("enso_indices")
     ons_ear = arm.ler_tratado("energia_ear_dia")
     fogo = arm.ler_tratado("fogo_dia")
     cli = arm.ler_tratado("clima_cidade_dia")
+    chirps = arm.ler_tratado("chuva_mensal_chirps")
 
-    def ultima_ref(df, col, filtro=None):
+    def ultima_ref(df, col, filtro=None, excluir_parcial=False):
         if df.empty:
             return None
         d = df if filtro is None else df[filtro(df)]
+        if excluir_parcial and "parcial" in d.columns:
+            d = d[~d["parcial"].astype(bool)]
         if d.empty:
             return None
         return str(d[col].max())
 
+    def ultima_coleta(fonte_prefixo: str) -> str | None:
+        if execu.empty:
+            return None
+        ex = execu[execu["fonte"].str.startswith(fonte_prefixo)]
+        ex = ex[ex["status"].isin(["SUCESSO", "PARCIAL"])]
+        if ex.empty:
+            return None
+        return str(ex.sort_values("inicio_utc").iloc[-1]["inicio_utc"])
+
     fontes_obs = [
-        ("noaa_roni", ultima_ref(enso, "referencia", lambda d: d["indice"] == "roni")),
-        ("noaa_oni", ultima_ref(enso, "referencia", lambda d: d["indice"] == "oni")),
-        ("noaa_semanal", ultima_ref(enso, "referencia", lambda d: d["indice"].str.startswith("semanal"))),
-        ("open_meteo", ultima_ref(cli, "data_local")),
-        ("ons", ultima_ref(ons_ear, "data")),
-        ("inpe_queimadas", ultima_ref(fogo, "data")),
+        ("noaa_roni", ultima_ref(enso, "referencia", lambda d: d["indice"] == "roni"), "noaa"),
+        ("noaa_oni", ultima_ref(enso, "referencia", lambda d: d["indice"] == "oni"), "noaa"),
+        ("noaa_semanal", ultima_ref(enso, "referencia", lambda d: d["indice"].str.startswith("semanal")), "noaa"),
+        ("open_meteo", ultima_ref(cli, "data_local"), "open_meteo"),
+        ("ons", ultima_ref(ons_ear, "data"), "ons"),
+        ("inpe_queimadas", ultima_ref(fogo, "data", excluir_parcial=True), "inpe"),
+        ("chirps_v3", ultima_ref(chirps, "referencia"), "chirps"),
     ]
-    for fonte, ref in fontes_obs:
+    for fonte, ref, prefixo in fontes_obs:
         sucesso = True
         if not execu.empty:
-            ex = execu[execu["fonte"].str.startswith(fonte.split("_")[0])].sort_values("inicio_utc")
+            ex = execu[execu["fonte"].str.startswith(prefixo)].sort_values("inicio_utc")
             if not ex.empty:
                 sucesso = ex.iloc[-1]["status"] in ("SUCESSO", "PARCIAL")
-        # para fontes de referência mensal, a "última coleta válida" é a data de coleta
-        # que produziu o dado mais recente; usamos a referência para frescor de dado.
-        if ref is None:
-            estado, atraso = ("DESCONHECIDO", None)
-        else:
-            # refereência mensal (YYYY-MM) -> primeiro dia do mês; semanal -> data
-            ref_data = ref if len(ref) == 10 else ref + "-01"
-            atraso = q.dias_desde(ref_data, agora.to_pydatetime())
-            cad = q.TOLERANCIA_ATRASO.get(fonte, 3)
-            estado = "SAUDAVEL" if atraso <= cad else ("ATRASADO" if atraso <= cad * 2 else "DEGRADADO")
-            if not sucesso:
-                estado = "INDISPONIVEL"
+        coleta = ultima_coleta(prefixo)
+        aval = q.avaliar_fonte(fonte, ref, coleta, agora=agora, sucesso_recente=sucesso)
         linhas_saude.append({
-            "fonte": fonte, "verificado_em": q.agora_utc(), "ultima_coleta_valida": ref,
-            "cadencia_esperada_dias": q.CADENCIA_DIAS.get(fonte, 1),
-            "atraso_dias": None if atraso is None else round(atraso, 2),
-            "estado": estado, "erros_recentes": 0 if sucesso else 1,
-            "detalhe": "calculado por regra de cadência",
+            "fonte": fonte, "verificado_em": q.agora_utc(), "referencia": ref,
+            "ultima_coleta_valida": ref,  # compatibilidade com a UI antiga (referência)
+            "fim_periodo": aval["fim_periodo"], "publicacao_esperada": aval["publicacao_esperada"],
+            "ultima_coleta_utc": coleta,
+            "cadencia_esperada_dias": aval["cadencia_esperada_dias"],
+            "defasagem_publicacao_dias": aval["defasagem_publicacao_dias"],
+            "tolerancia_dias": aval["tolerancia_dias"],
+            "atraso_dias": aval["atraso_dias"], "estado": aval["estado"],
+            "erros_recentes": 0 if sucesso else 1,
+            "detalhe": "atraso desde a publicação esperada (fim do período + defasagem)",
         })
-        if estado == "DEGRADADO" and atraso is not None:
-            sev = inc.severidade_atraso(fonte, atraso, q.CADENCIA_DIAS.get(fonte, 1))
+        if aval["estado"] == "DEGRADADO" and aval["atraso_dias"] is not None:
+            sev = inc.severidade_atraso(fonte, aval["atraso_dias"], aval["cadencia_esperada_dias"])
             incidentes.append({
                 "id": f"tecnico:{fonte}:atraso:{ref}", "categoria": "tecnico",
                 "tipo": "fonte_atrasada", "escopo": fonte, "severidade": sev,
                 "detectado_em": q.agora_utc(), "encerrado_em": None,
-                "status": "ABERTO", "descricao": f"{fonte} com atraso de {atraso:.1f} dias",
-                "evidencias": {"ultima_coleta_valida": ref, "estado": estado},
+                "status": "ABERTO",
+                "descricao": f"{fonte} com atraso de {aval['atraso_dias']:.1f} dias desde a publicação esperada",
+                "evidencias": {"referencia": ref, "publicacao_esperada": aval["publicacao_esperada"],
+                               "estado": aval["estado"]},
             })
     saude = pd.DataFrame(linhas_saude)
     arm.salvar_tratado("saude_fontes", saude, chave=["fonte"])
@@ -192,45 +229,60 @@ def reconstruir_saude_e_incidentes() -> pd.DataFrame:
 
 
 def reconstruir_indice(clima_anom: pd.DataFrame) -> pd.DataFrame:
-    """Índice experimental por cidade: setor `seca_calor_fogo` (chuva 30d e temp)
-    e `chuva_intensa` (percentil de chuva diária). Energia (hidro) por subsistema."""
+    """Índice experimental por cidade (chuva_intensa, seca_calor_fogo) e por subsistema (hidroenergia).
+
+    Correções desta rodada:
+    - `dias_quentes_p95`: usa `ind.score_dias_quentes` (fração observada ÷ 5% esperado),
+      nunca divisão pela própria contagem (que dava 100 com 1 dia acima do p95).
+    - `chuva_30d_percentil`: exige 30 dias completos (NaN se a janela não tem 30 dias)
+      e só usa percentil quando há histórico de pelo menos 365 dias.
+    - Componentes sem base histórica ficam ausentes → setor fica DADOS_INSUFICIENTES
+      em vez de mostrar um número sem significado.
+    """
     if clima_anom.empty:
         return pd.DataFrame()
     linhas = []
     for cidade, g in clima_anom.groupby("cidade"):
-        g = g.sort_values("data")
+        g = g.sort_values("data").reset_index(drop=True)
         ult = g.iloc[-1]
-        # setor chuva intensa: percentil do maior valor de chuva diária nos últimos 7 dias
+        n_janela = int(ult.get("n_dias_janela", len(g)))
+        # --- setor chuva intensa ---
         p99 = g["p99_chuva"].iloc[-1]
         chuva7 = g["chuva_7d"].iloc[-1]
-        score_chuva = ind.normalizar(chuva7, g["chuva_7d"].min(), g["chuva_7d"].max(), "alta_adversa") \
-            if pd.notna(chuva7) else None
         chuva_hoje = float(g["chuva_mm"].iloc[-1]) if pd.notna(g["chuva_mm"].iloc[-1]) else None
         score_chuva_dia = None
         if chuva_hoje is not None and pd.notna(p99) and p99 > 0:
-            # escopo [0, p99]: 100 = chuva diária >= p99 histórico da janela
             score_chuva_dia = ind.normalizar(min(chuva_hoje, p99), 0, p99, "alta_adversa")
+        # chuva_7d: só com 7 dias completos e com histórico suficiente
+        score_chuva7 = None
+        if pd.notna(chuva7) and n_janela >= ind.HISTORICO_MINIMO_DIAS.get("chuva_30d_percentil", 365):
+            score_chuva7 = ind.normalizar(chuva7, g["chuva_7d"].min(), g["chuva_7d"].max(), "alta_adversa")
         res_chuva = ind.calcular("chuva_intensa", {
             "chuva_diaria_p99": {"valor": chuva_hoje, "score": score_chuva_dia,
                                  "motivo": "chuva diária vs p99 da janela (0..p99)"},
             "chuva_7d_percentil": {"valor": None if pd.isna(chuva7) else round(float(chuva7), 1),
-                                   "score": score_chuva, "motivo": "percentil de chuva 7d"},
+                                   "score": score_chuva7,
+                                   "motivo": "percentil de chuva 7d (exige 7 dias completos)"},
         })
-        # setor seca/calor: percentil invertido da chuva 30d + dias quentes
+        # --- setor seca/calor/fogo ---
         chuva30 = ult["chuva_30d"]
         p_chuva30 = None
-        if pd.notna(chuva30):
+        if pd.notna(chuva30) and n_janela >= ind.HISTORICO_MINIMO_DIAS.get("chuva_30d_percentil", 365):
             hist30 = g["chuva_30d"].dropna()
             p_chuva30 = an.percentil_historico(chuva30, hist30)
         score_seca = None if p_chuva30 is None else ind.normalizar(p_chuva30, 0, 100, "baixa_adversa")
-        dias_quentes = int((g["temp_max_c"] > g["p95_temp_max"].iloc[-1]).sum())
-        score_calor = ind.normalizar(dias_quentes, 0, max(int((g["temp_max_c"] > g["p95_temp_max"]).sum()), 1), "alta_adversa") \
-            if pd.notna(ult["p95_temp_max"]) else None
+        # dias quentes: só com histórico >= 365 dias (p95 significativo)
+        dias_quentes, score_calor = None, None
+        if n_janela >= ind.HISTORICO_MINIMO_DIAS.get("dias_quentes_p95", 365) and pd.notna(ult["p95_temp_max"]):
+            p95 = float(ult["p95_temp_max"])
+            dias_quentes = int((g["temp_max_c"] > p95).sum())
+            score_calor = ind.score_dias_quentes(dias_quentes, n_janela, fracao_esperada=0.05)
         res_seca = ind.calcular("seca_calor_fogo", {
             "chuva_30d_percentil": {"valor": None if p_chuva30 is None else round(p_chuva30, 1),
-                                    "score": score_seca, "motivo": "percentil de chuva 30d (invertido)"},
+                                    "score": score_seca,
+                                    "motivo": "percentil de chuva 30d (exige 30 dias completos e histórico ≥ 365 d)"},
             "dias_quentes_p95": {"valor": dias_quentes, "score": score_calor,
-                                 "motivo": "dias acima do p95 local"},
+                                 "motivo": "fração de dias acima do p95 ÷ 5% esperado (histórico ≥ 365 d)"},
             "focos_fogo_relativos": {"valor": None, "score": None,
                                      "motivo": "fogo é por estado; não por cidade"},
         })
@@ -272,18 +324,23 @@ def reconstruir_indice(clima_anom: pd.DataFrame) -> pd.DataFrame:
 
 
 def reconstruir_spi_e_climatologia() -> pd.DataFrame:
-    """SPI-3/6/12 por cidade (CHIRPS v3.0 mensal) + climatologia 1991–2020 por
-    mês do ano + anomalia mensal. Série longa validada (~30 anos)."""
+    """SPI-3/6/12 **experimental** por cidade (CHIRPS v3.0 mensal), ajustando a
+    Gamma separadamente para cada mês final do acumulado, com amostra mínima por
+    mês. + climatologia 1991–2020 por mês do ano + anomalia mensal.
+    """
     d = arm.ler_tratado("chuva_mensal_chirps")
     if d.empty:
         return pd.DataFrame()
     partes = []
     for cidade, g in d.groupby("cidade"):
         g = g.sort_values("referencia").reset_index(drop=True)
-        s = g["chuva_mensal_mm"].astype(float)
+        s_chuva = g["chuva_mensal_mm"].astype(float)
+        meses = g["referencia"].str[5:7].astype(int)
         for escala in (3, 6, 12):
-            g[f"spi{escala}"] = an.spi(s, escala=escala, min_meses=30).values
-        g["mes"] = g["referencia"].str[5:7].astype(int)
+            g[f"spi{escala}"] = an.spi(s_chuva, escala=escala, min_meses=30,
+                                       meses_referencia=meses,
+                                       min_anos_por_mes=an.SPI_MIN_ANOS_POR_MES).values
+        g["mes"] = meses
         g["ano"] = g["referencia"].str[:4].astype(int)
         base = g[(g["ano"] >= 1991) & (g["ano"] <= 2020)]
         if base.empty:
@@ -295,81 +352,117 @@ def reconstruir_spi_e_climatologia() -> pd.DataFrame:
         partes.append(g)
     out = pd.concat(partes, ignore_index=True)
     out["fonte"] = "chirps_v3"
+    out["spi_validacao"] = "experimental: Gamma por mês final; não validado contra o CHC"
     arm.salvar_tratado("chuva_mensal_spi", out, chave=["cidade", "referencia"])
     return out
 
 
-def reconstruir_ml() -> pd.DataFrame:
-    """Laboratório ML (Fase 5): backtest cronológico rolling-origin comparando
-    baseline (climatologia) com ElasticNet para prever a anomalia de chuva
-    mensal por cidade, usando ENSO (RONI/ONI) com defasagens 0–6.
+def _roni_publicado_ate(roni: pd.DataFrame, mes_origem: str):
+    """Último RONI cuja publicação esperada ocorreu até o fim de `mes_origem`.
 
-    Regra: o modelo só vira produto se vencer o baseline. Resultado negativo é
-    publicado como resultado. Sem vazamento de futuro: previsão de t+1 usa só
-    informação até t. Métrica: MAE (mm) e R².
+    roni: DataFrame com coluna `ref` (YYYY-MM) e `valor_c`.
+    Devolve (ref, valor) ou (None, None).
+    """
+    fim_mes = pd.Timestamp(pd.Period(mes_origem, freq="M").end_time.date(), tz="UTC")
+    pub = [q.publicacao_esperada("noaa_roni", r) for r in roni["ref"]]
+    ok = roni[[p <= fim_mes for p in pub]]
+    if ok.empty:
+        return None, None
+    u = ok.sort_values("ref").iloc[-1]
+    return str(u["ref"]), float(u["valor_c"])
+
+
+def reconstruir_ml() -> pd.DataFrame:
+    """Laboratório ML — backtest rolling-origin SEM vazamento temporal.
+
+    Alvo: anomalia de chuva mensal (mm) de t+1 em relação à climatologia 1991–2020
+    (fixa, conhecida antes do período de teste).
+    Preditor: RONI de t e de t−1..t−6 (meses já publicados).
+    **Disponibilidade real do RONI:** o valor rotulado "2026-08" (mês central da
+    sobreposição JJA) só é publicado ~15 dias após o fim do trimestre, ou seja
+    em 15/09/2026 — ANTES do alvo de setembro? Não: a previsão para t+1 = 2026-09
+    usa o RONI mais recente **publicado até o fim de agosto** (2026-07, MJJ).
+    Para cada origem (mês t), o RONI usado é o último cuja publicação esperada
+    (`fim_do_período + 15 d`) ocorreu até o último dia do mês t. Isso é uma
+    defasagem efetiva de 2 meses sobre o rótulo (lag efetivo ≥ 2), e é aplicado
+    a todas as origens — inclusive ao treino.
+    Padronização: StandardScaler ajustado SOMENTE no treino de cada origem.
+    Baseline: previsão de anomalia 0 (= climatologia 1991–2020), que é o baseline
+    de "não usar ENSO". Métrica: MAE e R² no teste (últimos 25% cronológicos).
     """
     import numpy as np
     from sklearn.linear_model import ElasticNet
     from sklearn.metrics import mean_absolute_error, r2_score
+    from sklearn.preprocessing import StandardScaler
 
     chuva = arm.ler_tratado("chuva_mensal_spi")
     enso = arm.ler_tratado("enso_indices")
     if chuva.empty or enso.empty:
         return pd.DataFrame()
-    roni = enso[enso["indice"] == "roni"][["referencia", "valor_c"]].rename(
-        columns={"valor_c": "roni"})
-    oni = enso[enso["indice"] == "oni"][["referencia", "valor_c"]].rename(
-        columns={"valor_c": "oni"})
-    base = chuva.merge(roni, on="referencia", how="left").merge(oni, on="referencia", how="left")
-    base = base.sort_values(["cidade", "referencia"]).reset_index(drop=True)
+    roni = enso[enso["indice"] == "roni"][["referencia", "valor_c"]].copy()
+    # mapa: para cada mês de origem t (YYYY-MM), qual RONI já estava publicado no
+    # fim do mês t → publicação esperada <= último dia de t.
+    roni = roni.copy()
+    roni["ref"] = roni["referencia"].astype(str)
+    base = chuva[["cidade", "referencia", "anomalia_mm"]].copy()
+    base["ref"] = base["referencia"].astype(str)
+    base = base.sort_values(["cidade", "ref"]).reset_index(drop=True)
+    # RONI "efetivo" disponível em cada mês de origem (rótulo mais recente publicado)
+    efetivo = {}
+    for ref in sorted(base["ref"].unique()):
+        _, valor = _roni_publicado_ate(roni, ref)
+        efetivo[ref] = valor
+    base["roni_efetivo"] = base["ref"].map(efetivo)
+    # features: RONI efetivo no mês de origem e nos 6 meses anteriores (lag 0..6 do efetivo)
+    base = base.sort_values(["cidade", "ref"]).reset_index(drop=True)
     for lag in range(0, 7):
-        base[f"roni_lag{lag}"] = base.groupby("cidade")["roni"].shift(lag)
+        base[f"roni_lag{lag}"] = base.groupby("cidade")["roni_efetivo"].shift(lag)
     base["alvo"] = base.groupby("cidade")["anomalia_mm"].shift(-1)
     feats = [f"roni_lag{l}" for l in range(0, 7)]
     base = base.dropna(subset=feats + ["alvo"])
     linhas = []
     for cidade, g in base.groupby("cidade"):
-        g = g.sort_values("referencia").reset_index(drop=True)
+        g = g.sort_values("ref").reset_index(drop=True)
         n = len(g)
         if n < 120:
             continue
-        corte_teste = int(n * 0.75)
-        treino = g.iloc[:corte_teste]
-        teste = g.iloc[corte_teste:]
-        # baseline: climatologia = média da anomalia no treino (previsão de anomalia 0)
+        corte = int(n * 0.75)
+        treino = g.iloc[:corte]
+        teste = g.iloc[corte:]
         pred_base = np.zeros(len(teste))
-        pred_mod = []
-        # rolling-origin: re-treina a cada bloco de 12 meses com dados até t
         modelo = ElasticNet(alpha=0.5, l1_ratio=0.2, max_iter=5000)
-        modelo.fit(treino[feats], treino["alvo"])
+        scaler = StandardScaler()
+        pred_mod = []
         for i in range(len(teste)):
             if i % 12 == 0:
-                hist = g.iloc[:corte_teste + i]
+                hist = g.iloc[:corte + i]
                 if len(hist) >= 60:
-                    modelo.fit(hist[feats], hist["alvo"])
-            pred_mod.append(modelo.predict(teste[feats].iloc[[i]])[0])
+                    X = scaler.fit_transform(hist[feats].to_numpy(dtype=float))
+                    modelo.fit(X, hist["alvo"].to_numpy(dtype=float))
+            x = scaler.transform(teste[feats].iloc[[i]].to_numpy(dtype=float))
+            pred_mod.append(modelo.predict(x)[0])
         pred_mod = np.array(pred_mod)
-        y = teste["alvo"].to_numpy()
+        y = teste["alvo"].to_numpy(dtype=float)
         mae_base = float(mean_absolute_error(y, pred_base))
         mae_mod = float(mean_absolute_error(y, pred_mod))
         r2_base = float(r2_score(y, pred_base))
         r2_mod = float(r2_score(y, pred_mod))
         venceu = mae_mod < mae_base
         linhas.append({
-            "cidade": cidade, "modelo": "elasticnet_roni_lags", "baseline": "climatologia",
+            "cidade": cidade, "modelo": "elasticnet_roni_disponivel", "baseline": "climatologia_1991_2020",
             "n_treino": len(treino), "n_teste": len(teste),
             "mae_baseline": round(mae_base, 2), "mae_modelo": round(mae_mod, 2),
             "r2_baseline": round(r2_base, 3), "r2_modelo": round(r2_mod, 3),
-            "venceu_baseline": bool(venceu), "status": "venceu_baseline" if venceu else "abaixo_do_baseline",
+            "venceu_baseline": bool(venceu),
+            "status": "venceu_baseline" if venceu else "abaixo_do_baseline",
             "data_avaliacao": q.agora_utc()[:10],
         })
     out = pd.DataFrame(linhas)
     if out.empty:
         return out
     arm.salvar_tratado("modelos_metricas", out, chave=["cidade", "modelo"])
-    # resumo agregado (uma linha por modelo)
     resumo_ml = pd.DataFrame([{
-        "modelo": "elasticnet_roni_lags", "baseline": "climatologia",
+        "modelo": "elasticnet_roni_disponivel", "baseline": "climatologia_1991_2020",
         "cidades": len(out), "venceram": int(out["venceu_baseline"].sum()),
         "mae_medio_baseline": round(out["mae_baseline"].mean(), 2),
         "mae_medio_modelo": round(out["mae_modelo"].mean(), 2),
@@ -454,9 +547,17 @@ def reconstruir_boletim(saude: pd.DataFrame) -> str:
         r = enso[enso["indice"] == "roni"].sort_values("referencia")
         o = enso[enso["indice"] == "oni"].sort_values("referencia")
         s = enso[enso["indice"] == "semanal_nino34"].sort_values("referencia")
+        episodios = an.episodios_enso(r, indice="roni")
+        ult_ref = str(r.iloc[-1]["referencia"])
+        episodio_vigente = None
+        if not episodios.empty:
+            ep = episodios.sort_values("fim").iloc[-1]
+            if str(ep["fim"]) == ult_ref:
+                episodio_vigente = f"{ep['fase']} ({ep['inicio']}→{ep['fim']}, pico {ep['pico']:+.2f} °C)"
         contexto["enso"] = {
-            "roni": float(r.iloc[-1]["valor_c"]), "roni_ref": r.iloc[-1]["referencia"],
+            "roni": float(r.iloc[-1]["valor_c"]), "roni_ref": ult_ref,
             "fase": an.classificar_enso(float(r.iloc[-1]["valor_c"])),
+            "episodio_vigente": episodio_vigente,
             "oni": float(o.iloc[-1]["valor_c"]) if not o.empty else None,
             "oni_ref": o.iloc[-1]["referencia"] if not o.empty else None,
             "semanal_nino34": float(s.iloc[-1]["valor_c"]) if not s.empty else None,
@@ -489,8 +590,9 @@ def reconstruir_boletim(saude: pd.DataFrame) -> str:
                             "ena_pct_mlt": ena_pct})
         contexto["energia"] = energia
     if not saude.empty:
-        contexto["saude"] = saude[["fonte", "estado", "ultima_coleta_valida"]].rename(
-            columns={"ultima_coleta_valida": "ultima"}).to_dict("records")
+        contexto["saude"] = saude[["fonte", "estado", "referencia", "fim_periodo",
+                                   "publicacao_esperada", "ultima_coleta_utc",
+                                   "atraso_dias"]].to_dict("records")
     texto = resumo.gerar_boletim(contexto)
     destino = RAIZ / "data" / "tratado" / "boletim_semanal.md"
     destino.write_text(texto, encoding="utf-8")
@@ -504,9 +606,11 @@ def main() -> int:
     reconstruir_spi_e_climatologia()
     reconstruir_correlacao_longa()
     reconstruir_ml()
+    marcar_fogo_parcial()
     saude = reconstruir_saude_e_incidentes()
     reconstruir_incidentes_ambientais()
     reconstruir_indice(clima_anom)
+    arm.aplicar_retencao()
     reconstruir_boletim(saude)
     print("Reconstrução concluída.")
     print("Tabelas:", sorted(p.stem for p in arm.TRATADO.glob("*.parquet")))

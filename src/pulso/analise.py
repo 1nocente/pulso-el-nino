@@ -108,41 +108,68 @@ def percentil_historico(valor: float, historico: pd.Series) -> float:
     return float((h <= valor).mean() * 100.0)
 
 
-# --- SPI ------------------------------------------------------------------
-def spi(chuva_mensal: pd.Series, escala: int = 3, min_meses: int = 30) -> pd.Series:
-    """SPI aproximado (não oficial) para a escala dada.
+# --- SPI (experimental, por mês final do acumulado) -----------------------
+SPI_MIN_ANOS_POR_MES = 20  # amostra mínima por mês calendário (meses finais distintos)
 
-    Soma móvel de `escala` meses e transformação para Normal(0,1) usando o
-    ajuste Gamma de dois parâmetros da biblioteca scipy (correção de Thom para
-    probabilidade de zero). Implementação didática; para uso oficial, validar
-    contra o produto do Climate Hazards Center. Retorna NaN quando a amostra
-    é insuficiente — nunca inventa SPI com série curta.
+
+def spi(chuva_mensal: pd.Series, escala: int = 3, min_meses: int = 30,
+        meses_referencia: pd.Series | None = None,
+        min_anos_por_mes: int = SPI_MIN_ANOS_POR_MES) -> pd.Series:
+    """SPI **experimental** (não oficial) na escala dada.
+
+    Método (McKee et al. 1993; Guttman 1999): acumulado móvel de `escala` meses e
+    transformação para Normal(0,1) ajustando uma **Gamma de 2 parâmetros separada
+    para cada mês final do acumulado** (jan, fev, ...), com correção de Thom para a
+    probabilidade de zero. Cada mês precisa de amostra suficiente
+    (`min_anos_por_mes` valores distintos); senão o SPI daquele mês fica NaN.
+    Retorna NaN quando a amostra é insuficiente — nunca inventa SPI com série curta.
+
+    Não foi validado contra o produto do Climate Hazards Center: por isso o nome
+    público é "índice experimental de seca (SPI)".
     """
     from scipy import stats
 
     x = chuva_mensal.astype(float)
     acum = x.rolling(escala, min_periods=escala).sum()
+    if meses_referencia is None:
+        # deriva o mês final do acumulado a partir do índice de datas, se houver
+        try:
+            meses_referencia = pd.Series(pd.to_datetime(x.index).month, index=x.index)
+        except (TypeError, ValueError):
+            meses_referencia = pd.Series([(i % 12) + 1 for i in range(len(x))], index=x.index)
+    meses = pd.Series(meses_referencia).astype(int).values
+    out = pd.Series([np.nan] * len(x), index=x.index, dtype=float)
     validos = acum.dropna()
     if len(validos) < min_meses:
-        return pd.Series([np.nan] * len(x), index=x.index)
-    zeros = (validos == 0).sum()
-    p0 = zeros / len(validos)
-    positivos = validos[validos > 0]
-    if len(positivos) < 10:
-        return pd.Series([np.nan] * len(x), index=x.index)
-    a, _, escala_g = stats.gamma.fit(positivos, floc=0)
-    out = pd.Series([np.nan] * len(x), index=x.index)
-    for idx, v in acum.items():
-        if pd.isna(v):
+        return out
+    for mes in sorted(set(meses)):
+        mask = (meses == mes) & acum.notna().values
+        vals = acum[mask]
+        if len(vals) < min_anos_por_mes:
             continue
-        if v <= 0:
-            p = p0 / 2.0 if p0 > 0 else 1e-6
-        else:
-            cdf = stats.gamma.cdf(v, a, scale=escala_g)
-            p = p0 + (1 - p0) * cdf
-        p = min(max(p, 1e-6), 1 - 1e-6)
-        out[idx] = stats.norm.ppf(p)
+        p0 = float((vals == 0).sum()) / len(vals)
+        positivos = vals[vals > 0]
+        if len(positivos) < 10:
+            continue
+        a, _, escala_g = stats.gamma.fit(positivos, floc=0)
+        for idx, v in vals.items():
+            if v <= 0:
+                p = p0 / 2.0 if p0 > 0 else 1e-6
+            else:
+                p = p0 + (1 - p0) * stats.gamma.cdf(v, a, scale=escala_g)
+            p = min(max(p, 1e-6), 1 - 1e-6)
+            out[idx] = stats.norm.ppf(p)
     return out
+
+
+def meses_consecutivos(referencias) -> pd.Series:
+    """True quando a referência YYYY-MM é exatamente o mês seguinte à anterior.
+
+    Usado antes de aplicar defasagem: uma lacuna nunca vira defasagem errada.
+    """
+    refs = pd.to_datetime(pd.Series(list(referencias)).astype(str) + "-01")
+    dif = refs.diff().dt.days
+    return dif.eq(31) | dif.eq(30) | dif.eq(29) | dif.eq(28)
 
 
 # --- Correlação com defasagem (ENSO × clima) ------------------------------
@@ -162,6 +189,11 @@ def correlacao_defasagem(enso: pd.DataFrame, clima: pd.DataFrame,
     c = clima[["referencia", coluna_clima]].dropna().copy()
     e["referencia"] = e["referencia"].astype(str)
     c["referencia"] = c["referencia"].astype(str)
+    # garante meses consecutivos antes da defasagem: lacuna não vira defasagem errada
+    e = e.sort_values("referencia")
+    c = c.sort_values("referencia")
+    e = e[meses_consecutivos(e["referencia"]).values]
+    c = c[meses_consecutivos(c["referencia"]).values]
     # remoção da média mensal (sazonalidade) em ambas as séries
     e["mes"] = e["referencia"].str[5:7]
     c["mes"] = c["referencia"].str[5:7]
@@ -170,9 +202,14 @@ def correlacao_defasagem(enso: pd.DataFrame, clima: pd.DataFrame,
     base = e[["referencia", "e_res"]].merge(c[["referencia", "c_res"]], on="referencia", how="inner")
     base = base.sort_values("referencia").reset_index(drop=True)
     linhas = []
+    consec = meses_consecutivos(base["referencia"]).values
     for lag in range(0, max_lag + 1):
         s = base["e_res"].shift(lag)
-        par = pd.DataFrame({"e": s, "c": base["c_res"]}).dropna()
+        # só pares em que os `lag` meses entre t e t+lag existem na série
+        janela_ok = pd.Series(consec).rolling(lag + 1, min_periods=lag + 1).sum().eq(lag + 1).values \
+            if lag > 0 else consec
+        par = pd.DataFrame({"e": s, "c": base["c_res"]})
+        par = par[janela_ok].dropna()
         n = len(par)
         if n < 12:
             linhas.append({"lag": lag, "r": np.nan, "n": n, "p": np.nan})

@@ -6,6 +6,7 @@ Referência do boletim: **2026-12-22** (UTC).
 
 ## 1. Estado do ENSO (Pacífico)
 - RONI vigente: **+2.15 °C** (referência 2026-10) — fase classificada: **EL_NINO**.
+- **Episódio confirmado** pela regra de 5 sobreposições consecutivas: EL_NINO (2026-06→2026-10, pico +2.15 °C).
 - ONI (comparação histórica): +2.73 °C (referência 2026-10).
 - Anomalia semanal Niño 3.4: +3.60 °C (semana de 2026-12-16).
 - Fonte: NOAA/CPC (RONI, ONI, semanal). Índice mensal não é métrica ao vivo.
@@ -36,12 +37,13 @@ Referência do boletim: **2026-12-22** (UTC).
 - Fonte: ONS Dados Abertos (CC-BY). EAR/ENA não medem apagão.
 
 ## 4. Saúde das coletas (NOC)
-- noaa_roni: ATRASADO (última coleta válida 2026-10).
-- noaa_oni: ATRASADO (última coleta válida 2026-10).
-- noaa_semanal: SAUDAVEL (última coleta válida 2026-12-16).
-- open_meteo: SAUDAVEL (última coleta válida 2026-12-17).
-- ons: SAUDAVEL (última coleta válida 2026-12-20).
-- inpe_queimadas: SAUDAVEL (última coleta válida 2026-12-22).
+- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-22T06:28:47Z (atraso 37.6 d).
+- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-22T06:28:47Z (atraso 37.6 d).
+- noaa_semanal: SAUDAVEL — referência 2026-12-16, fim do período 2026-12-16, publicação esperada 2026-12-20, última coleta 2026-12-22T06:28:47Z (atraso 2.6 d).
+- open_meteo: SAUDAVEL — referência 2026-12-17, fim do período 2026-12-17, publicação esperada 2026-12-22, última coleta 2026-12-22T06:25:27Z (atraso 0.6 d).
+- ons: SAUDAVEL — referência 2026-12-20, fim do período 2026-12-20, publicação esperada 2026-12-21, última coleta 2026-12-22T06:25:53Z (atraso 1.6 d).
+- inpe_queimadas: SAUDAVEL — referência 2026-12-21, fim do período 2026-12-21, publicação esperada 2026-12-22, última coleta 2026-12-22T06:25:56Z (atraso 0.6 d).
+- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -12.4 d).
 
 ## 5. Incidentes
 - Nenhum incidente aberto no período.

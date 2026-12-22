@@ -27,10 +27,18 @@ clima e a energia do Brasil — e dá para antecipar o risco com evidências?
   incidentes técnicos separados de episódios ambientais.
 - **Índice experimental explicável** por setor (0–100, versionado, com motivos e
   cobertura; "dados insuficientes" quando faltam componentes — nunca verde).
-- **SPI-3/6/12 e anomalia mensal** com CHIRPS v3.0 (30 anos, 15 cidades) + climatologia 1991–2020.
-- **Laboratório ML:** backtest cronológico ElasticNet (RONI defasado) vs. baseline
-  climatologia — ganho marginal de 1,0% em MAE → **experimento, não promovido**.
-- **Correlação ENSO × chuva com defasagem** (0–6 meses) em 30 anos, por cidade.
+- **SPI-3/6/12 (índice experimental de seca)** com CHIRPS v3.0 (30 anos, 15 cidades),
+  Gamma ajustada por mês final do acumulado (amostra mínima de 20 anos por mês),
+  + climatologia 1991–2020. **Ainda não validado contra o produto do CHC** → tratado
+  como experimental, não oficial.
+- **Laboratório ML:** backtest cronológico ElasticNet vs. baseline climatologia 1991–2020,
+  usando o RONI **já publicado** na data de origem (defasagem real de publicação) e
+  features padronizadas só no treino — ganho marginal de **1,1%** em MAE (9/15 cidades),
+  R² ≈ 0 → **experimento, não promovido**.
+- **Correlação ENSO × chuva com defasagem** (0–6 meses) em 30 anos, por cidade,
+  somente em meses consecutivos (lacuna não vira defasagem errada).
+- **Saúde NOC com 4 datas** (referência, fim do período, publicação esperada, última coleta)
+  e CHIRPS incluído: RONI de SON/2026 em 22/12/2026 é **SAUDAVEL** (atraso 37 d, tolerância 45 d).
 - **Boletim semanal determinístico** (template, sem LLM, sem chave).
 - **Dashboard Streamlit** em pt-BR, 9 páginas, lê dados reais tratados.
 
@@ -60,9 +68,9 @@ sem cartão, sem LLM obrigatório.
 | Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
 | ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
 | INPE Queimadas | focos de calor | satélite (pixel quente) | atribuição INPE |
-| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI) | satélite + estações | CC BY 4.0 |
+| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI experimental, correlação) | satélite + estações | CC BY 4.0 |
 
-Fontes condicionais (CHIRPS, INMET, NASA GPM, ERA5-Land, CEMADEN, ANA) só após
+Fontes ainda condicionais (INMET, NASA GPM, ERA5-Land, CEMADEN, ANA) só entram após
 viabilidade documentada — não bloqueiam o MVP.
 
 ## Metodologia (resumo; completo em `docs/metodologia.md`)
@@ -71,7 +79,10 @@ viabilidade documentada — não bloqueiam o MVP.
   mensal não é "ao vivo".
 - **Anomalia:** valor − climatologia do mês do ano (sazonalidade sempre considerada).
 - **Z robusto:** (x − mediana) / (1,4826 × MAD); MAD zero → não calculado.
-- **SPI-3/6/12:** só com série longa validada (CHIRPS) — fase posterior.
+- **SPI-3/6/12 (experimental):** Gamma de 2 parâmetros ajustada por mês final do
+  acumulado, amostra mínima de 20 anos por mês, correção de Thom para zeros; meses
+  insuficientes ficam vazios. Ainda **não validado** contra o CHC — tratado como
+  índice experimental de seca, não oficial.
 - **Índice experimental:** média ponderada de componentes normalizados 0–100,
   cobertura ≥ 80% e essenciais presentes; senão "dados insuficientes".
 - **Correlação com defasagem:** Pearson com remoção da média mensal; exploração, não causalidade.
@@ -79,7 +90,7 @@ viabilidade documentada — não bloqueiam o MVP.
 ## Instalação e reprodutibilidade
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
 python scripts/coletar.py todas      # coleta real → data/bruto + data/tratado
 python scripts/reconstruir.py        # derivados + saúde + índice + boletim
 python -m pytest -q                  # testes offline (fixtures reais e malformadas)
@@ -95,9 +106,15 @@ Um comando reconstrói os tratados a partir dos snapshots e roda os testes:
 - **EAR/ENA não medem apagão.** Foco de calor não é incêndio confirmado nem área queimada.
 - **Cidades-sentinela não representam a região inteira.** Open-Meteo é reanálise/modelo,
   não estação oficial.
-- **Chuva diária/reanálise (~40 dias)** no MVP: anomalias diárias são limitadas e
-  declaradas; **chuva mensal longa vem do CHIRPS v3.0 (1997–2026)** para SPI, climatologia
-  1991–2020 e correlação. O raster CHIRPS nunca é guardado: só o agregado por cidade.
+- **Chuva diária/reanálise (~40 dias)** no MVP: as "anomalias" diárias são vs. a média
+  da própria janela curta — **NÃO** são climatologia histórica; por isso o índice por
+  cidade fica `DADOS_INSUFICIENTES` nesses setores. **Chuva mensal longa vem do CHIRPS v3.0
+  (1997–2026)** para SPI experimental, climatologia 1991–2020 e correlação. O raster CHIRPS
+  nunca é guardado: só o agregado por cidade.
+- **Fogo (INPE):** só dias completos entram em rankings; o dia corrente é marcado
+  `parcial=True` e excluído de comparações.
+- **Retenção:** política em docs/operacao.md (INPE 30 d, previsões 5 emissões,
+  execuções 180 d, manifesto 1 linha por arquivo) — ver estimativa de crescimento/ano.
 - **Nenhum modelo preditivo foi promovido.** Baseline primeiro; resultado negativo é publicado.
 - **Cron não é SLA** (GitHub Actions pode atrasar/desativar por inatividade);
   **Streamlit Community Cloud hiberna** e não é 24/7.

@@ -21,18 +21,21 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # branch padrão do projeto (main e master alinhadas; ver README)
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt rasterio
+      - run: pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt rasterio
       - name: Coletar CHIRPS (incremental)
         run: python scripts/coletar.py chirps --anos-chirps 30
       - name: Reconstruir (SPI, correlação longa, ML)
         run: python scripts/reconstruir.py
       - name: Testes
         run: python -m pytest -q
-      - name: Publicar dados
+      - name: Publicar dados (branch padrão)
         run: |
           git config user.name "pulso-bot"
           git config user.email "pulso-bot@users.noreply.github.com"

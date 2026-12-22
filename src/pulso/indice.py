@@ -61,6 +61,29 @@ ESPECIFICACAO: dict[str, list[Componente]] = {
 
 COBERTURA_MINIMA = 0.80
 
+# Componentes que só podem ser calculados com base histórica suficiente.
+# (O score de "dias quentes" precisa de histórico >= 365 dias para um p95
+#  significativo; sem isso o componente é ausente, nunca 100 por acidente.)
+HISTORICO_MINIMO_DIAS = {
+    "chuva_30d_percentil": 365,
+    "dias_quentes_p95": 365,
+    "chuva_diaria_p99": 365,
+}
+
+
+def score_dias_quentes(n_dias_acima_p95: int, janela_dias: int,
+                       fracao_esperada: float = 0.05) -> float | None:
+    """Score 0–100 para dias quentes: (fração observada acima do p95) ÷ 0,05.
+
+    Um p95 bem definido dá ~5% dos dias acima dele por construção. O score é a
+    razão entre a fração observada e a esperada (5%), limitada a 100. Sem janela
+    válida (<= 0) devolve None — nunca 100 por divisão por si mesmo.
+    """
+    if janela_dias is None or janela_dias <= 0 or fracao_esperada <= 0:
+        return None
+    fracao = n_dias_acima_p95 / float(janela_dias)
+    return float(min(max(fracao / fracao_esperada, 0.0), 1.0) * 100.0)
+
 
 def normalizar(valor: float, lo: float, hi: float, direcao: str) -> float:
     """Escala linear 0–100. Para 'baixa_adversa', valor baixo -> score alto."""

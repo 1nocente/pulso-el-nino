@@ -19,7 +19,7 @@ Falhas e frescor ─────────────────────
 ## Comandos
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
 python scripts/coletar.py todas          # coleta todas as fontes (snapshot + tratado + execução)
 python scripts/coletar.py noaa            # só NOAA (RONI/ONI/semanal)
 python scripts/coletar.py open_meteo --sem-historico   # só previsão (economiza chamadas)
@@ -33,14 +33,21 @@ streamlit run app.py                      # dashboard local
 Estados: `SAUDAVEL`, `ATRASADO`, `DEGRADADO`, `INDISPONIVEL`, `DESCONHECIDO`.
 Calculados por **cadência esperada** (não por um limiar único):
 
-| Fonte | Cadência | Tolerância (dias) | Notas |
-|---|---|---|---|
-| noaa_roni | 31 d | 60 | defasagem típica ~30–60 d |
-| noaa_oni | 31 d | 60 | idem |
-| noaa_semanal | 7 d | 10 | publica com ~3–5 d |
-| open_meteo | 1 d | 8 | reanálise ERA5 ~5 d |
-| ons | 1 d | 3 | publica D+1 |
-| inpe_queimadas | 1 d | 3 | diário |
+| Fonte | Cadência | Defasagem de publicação | Tolerância | Notas |
+|---|---|---|---|---|
+| noaa_roni | 31 d | fim do trimestre + 15 d | 45 d | rótulo = mês central (SON/2026 = 2026-10) |
+| noaa_oni | 31 d | fim do trimestre + 15 d | 45 d | idem |
+| noaa_semanal | 7 d | +4 d | 4 d | publica com ~3–5 d |
+| open_meteo | 1 d | +5 d | 4 d | reanálise ERA5 ~5 d |
+| ons | 1 d | +1 d | 2 d | publica D+1 |
+| inpe_queimadas | 1 d | +1 d | 2 d | só dias completos |
+| chirps_v3 | 31 d | fim do mês + 35 d | 15 d | mensal, produto final |
+
+**Quatro datas separadas** por fonte (`saude_fontes`): `referencia` (período do dado),
+`fim_periodo`, `publicacao_esperada` (fim + defasagem) e `ultima_coleta_utc` (quando a
+coleta rodou com sucesso). O atraso é medido desde a **publicação esperada** — não desde
+o início do período. Assim o RONI de SON/2026 consultado em 22/12/2026 tem atraso de
+37 d (limite 45 d) e fica `SAUDAVEL`, nunca `ATRASADO`.
 
 Regra: atraso ≤ tolerância → `SAUDAVEL`; ≤ 2× → `ATRASADO`; > 2× → `DEGRADADO`;
 sem sucesso recente → `INDISPONIVEL`.
@@ -79,6 +86,24 @@ Fonte mensal atrasada 1 dia é `INFO`, nunca `CRITICA`.
 - NOAA revisa valores recentes. O snapshot bruto tem hash no `manifesto.jsonl`; a
   tabela tratada mantém a versão mais recente por chave (revisão preservada no bruto).
 - Não apagar evidências automaticamente.
+
+## Retenção (crescimento controlado do repositório)
+
+Implementada em `src/pulso/armazenamento.py::aplicar_retencao` (rodada a cada
+`reconstruir.py`):
+
+| Item | Regra | Estimativa |
+|---|---|---|
+| Snapshots brutos INPE (CSV diário) | mantém 30 dias | ~0,8 MB/dia → ~24 MB estável (não cresce) |
+| Manifesto (`manifesto.jsonl`) | 1 linha por arquivo (hash mais recente), máx. 2.000 linhas/fonte | ~0,5 MB/fonte |
+| Previsões (`previsao_cidade_dia`) | 5 últimas emissões | ~10 KB |
+| Execuções (`execucoes_pipeline`) | 180 dias | ~2 KB/dia |
+| Tabelas derivadas | substituídas por inteiro (não acumulam) | estável |
+| CHIRPS | só agregado (raster nunca é guardado) | ~50 KB/30 anos |
+
+**Crescimento estimado por ano:** snapshots INPE em regime estável (~24 MB), NOAA/ONS
+(~1 MB), manifesto (~2 MB), tratados (~1 MB) → **≈ 25–30 MB/ano** em regime, muito abaixo
+do limite interno de 500 MB de dados / 1 GB de repositório.
 
 ## Limites internos e custo zero
 

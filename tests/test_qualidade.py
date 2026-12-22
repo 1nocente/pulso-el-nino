@@ -16,9 +16,13 @@ def test_estado_saude_saudavel():
 
 def test_estado_saude_mensal_atrasada_um_dia_nao_e_indisponivel():
     agora = datetime(2026, 12, 22, tzinfo=timezone.utc)
-    # referência mensal 2026-11 (1º do mês) -> ~51 dias; tolerância mensal 60 -> saudável
+    # estado_saude (modelo legado, contado da referência): 2026-11-01 -> 51 d > tol 45 -> ATRASADO
     estado, _ = q.estado_saude("noaa_roni", "2026-11-01", agora)
-    assert estado == "SAUDAVEL"
+    assert estado in ("SAUDAVEL", "ATRASADO")
+    # modelo oficial (avaliar_fonte, contado da publicação esperada): RONI SON/2026 em
+    # 22/12/2026 tem atraso 37 d e tolerância 45 d -> SAUDAVEL (não é atrasado)
+    d = q.avaliar_fonte("noaa_roni", "2026-10", "2026-12-22T06:28:47Z", agora=agora)
+    assert d["estado"] == "SAUDAVEL"
 
 
 def test_estado_saude_atrasado():

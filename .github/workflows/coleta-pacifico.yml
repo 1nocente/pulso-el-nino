@@ -19,11 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # branch padrão do projeto (main e master alinhadas; ver README)
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
       - name: Coletar NOAA
         run: python scripts/coletar.py noaa
       - name: Reconstruir tratados e boletim

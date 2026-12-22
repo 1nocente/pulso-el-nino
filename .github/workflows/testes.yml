@@ -2,10 +2,12 @@ name: testes
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"   # semanal: garante que o teste roda na branch padrão mesmo sem push
 
 jobs:
   pytest:
@@ -16,6 +18,24 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
       - name: Testes offline (fixtures reais e malformadas)
         run: python -m pytest -q
+
+  coleta-dry-run:
+    # Prova que a coleta roda na branch padrão (main) sem publicar dados.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
+      - name: Coleta NOAA + reconstrução (dry-run, sem commit)
+        run: |
+          python scripts/coletar.py noaa
+          python scripts/reconstruir.py
+          python -m pytest -q

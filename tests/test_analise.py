@@ -65,7 +65,8 @@ def test_spi_amostra_curta_retorna_nan():
 
 def test_spi_serie_longa():
     rng = np.random.default_rng(42)
-    s = pd.Series(rng.gamma(2.0, 30.0, size=120))
+    idx = pd.period_range("1990-01", periods=360, freq="M")
+    s = pd.Series(rng.gamma(2.0, 30.0, size=360), index=idx)
     out = an.spi(s, escala=3, min_meses=30)
     assert out.notna().sum() > 0
     # SPI deve ser aproximadamente centrado em zero

@@ -24,8 +24,12 @@ def url_dia(data_iso: str) -> str:
     return f"{BASE}/focos_diario_br_{a}{m}{d}.csv"
 
 
-def parsear_focos(conteudo: bytes, data_ref: str) -> pd.DataFrame:
-    """Agrega focos por estado e bioma; preserva satélites presentes."""
+def parsear_focos(conteudo: bytes, data_ref: str, parcial: bool = False) -> pd.DataFrame:
+    """Agrega focos por estado e bioma; preserva satélites presentes.
+
+    `parcial=True` marca o dia em andamento (arquivo do dia corrente ainda sendo
+    preenchido pelo INPE). Linhas parciais NÃO entram em rankings nem comparações.
+    """
     d = pd.read_csv(io.BytesIO(conteudo), low_memory=False)
     if "estado" not in d.columns or "bioma" not in d.columns:
         raise ValueError("CSV do INPE sem colunas estado/bioma")
@@ -36,8 +40,9 @@ def parsear_focos(conteudo: bytes, data_ref: str) -> pd.DataFrame:
              .size().reset_index(name="focos"))
     por["data"] = data_ref
     por["satelites_referencia"] = ",".join(satelites)
+    por["parcial"] = bool(parcial)
     por["fonte"] = "inpe_queimadas"
-    return por[["data", "estado", "bioma", "focos", "satelites_referencia", "fonte"]]
+    return por[["data", "estado", "bioma", "focos", "satelites_referencia", "parcial", "fonte"]]
 
 
 def resumo_por_estado(conteudo: bytes, data_ref: str) -> pd.DataFrame:

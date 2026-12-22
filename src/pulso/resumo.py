@@ -34,6 +34,16 @@ def gerar_boletim(contexto: dict) -> str:
             f"- RONI vigente: **{_fmt(enso.get('roni'))} °C** "
             f"(referência {enso.get('roni_ref', 'n/d')}) — fase classificada: **{enso.get('fase', 'n/d')}**."
         )
+        if enso.get("episodio_vigente"):
+            linhas.append(
+                f"- **Episódio confirmado** pela regra de 5 sobreposições consecutivas: "
+                f"{enso['episodio_vigente']}."
+            )
+        else:
+            linhas.append(
+                "- **Não há episódio confirmado** pela regra de 5 sobreposições consecutivas; "
+                "a fase acima é apenas o limiar atingido no último RONI."
+            )
         if enso.get("oni") is not None:
             linhas.append(f"- ONI (comparação histórica): {_fmt(enso.get('oni'))} °C (referência {enso.get('oni_ref', 'n/d')}).")
         if enso.get("semanal_nino34") is not None:
@@ -73,7 +83,12 @@ def gerar_boletim(contexto: dict) -> str:
     saude = contexto.get("saude", [])
     if saude:
         for item in saude:
-            linhas.append(f"- {item['fonte']}: {item['estado']} (última coleta válida {item.get('ultima', 'n/d')}).")
+            linhas.append(
+                f"- {item['fonte']}: {item['estado']} — referência {item.get('referencia', 'n/d')}, "
+                f"fim do período {item.get('fim_periodo', 'n/d')}, publicação esperada "
+                f"{item.get('publicacao_esperada', 'n/d')}, última coleta {item.get('ultima_coleta_utc', 'n/d')} "
+                f"(atraso {item.get('atraso_dias', 'n/d')} d)."
+            )
     else:
         linhas.append("- Sem registro de saúde das fontes.")
     linhas.append("")

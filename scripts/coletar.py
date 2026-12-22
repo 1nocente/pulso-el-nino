@@ -117,20 +117,29 @@ def coletar_ons() -> list[dict]:
     return resultados
 
 
-def coletar_inpe(dias: int = 2) -> dict:
-    """Coleta os últimos `dias` arquivos diários de focos do INPE (Brasil)."""
+def coletar_inpe(dias: int = 2, incluir_hoje: bool = False) -> dict:
+    """Coleta os últimos `dias` arquivos diários de focos do INPE (Brasil).
+
+    O arquivo do dia corrente está em andamento (parcial). Por padrão só se
+    coletam dias COMPLETOS (ontem para trás). Se `incluir_hoje=True`, o dia de
+    hoje é coletado marcado com `parcial=True` e fica fora de rankings e
+    comparações (o consumidor deve filtrar `parcial == False`).
+    """
     inicio = arm.agora_utc()
     hoje = pd.Timestamp.now(tz="UTC").normalize()
     partes = []
     erros = 0
-    for k in range(dias):
-        dia = (hoje - pd.Timedelta(days=k)).strftime("%Y-%m-%d")
+    k_inicio = 0 if incluir_hoje else 1
+    for k in range(k_inicio, dias + k_inicio):
+        dia_ts = hoje - pd.Timedelta(days=k)
+        dia = dia_ts.strftime("%Y-%m-%d")
+        parcial = bool(k == 0)
         try:
             url = inpe.url_dia(dia)
             r = obter(url, timeout=90)
             arm.salvar_snapshot("inpe", f"focos_diario_br_{dia.replace('-', '')}.csv",
                                 r.conteudo, url, inicio)
-            partes.append(inpe.parsear_focos(r.conteudo, dia))
+            partes.append(inpe.parsear_focos(r.conteudo, dia, parcial=parcial))
         except (ErroFonte, ValueError):
             erros += 1
     if not partes:
@@ -226,6 +235,8 @@ def main(argv=None) -> int:
     ap.add_argument("--sem-historico", action="store_true",
                     help="não baixar reanálise ERA5 do Open-Meteo (só previsão)")
     ap.add_argument("--dias-inpe", type=int, default=2)
+    ap.add_argument("--incluir-hoje-inpe", action="store_true",
+                    help="coleta também o dia corrente (marcado parcial, fora de rankings)")
     ap.add_argument("--anos-chirps", type=int, default=30)
     ap.add_argument("--max-meses-chirps", type=int, default=None)
     ap.add_argument("--meses-chirps", type=str, default=None)
@@ -241,7 +252,8 @@ def main(argv=None) -> int:
             elif alvo == "ons":
                 execucoes.extend(coletar_ons())
             elif alvo == "inpe":
-                execucoes.append(coletar_inpe(dias=args.dias_inpe))
+                execucoes.append(coletar_inpe(dias=args.dias_inpe,
+                                              incluir_hoje=args.incluir_hoje_inpe))
             elif alvo == "chirps":
                 alvo_meses = None
                 if args.meses_chirps:
