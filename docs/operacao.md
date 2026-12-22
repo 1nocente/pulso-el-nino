@@ -22,7 +22,8 @@ Falhas e frescor ─────────────────────
 pip install -r requirements.txt -r requirements-coleta.txt -r requirements-dev.txt
 python scripts/coletar.py todas          # coleta todas as fontes (snapshot + tratado + execução)
 python scripts/coletar.py noaa            # só NOAA (RONI/ONI/semanal)
-python scripts/coletar.py open_meteo --sem-historico   # só previsão (economiza chamadas)
+python scripts/coletar.py open_meteo --sem-historico   # só previsão + tempo presente (economiza chamadas)
+python scripts/coletar.py inmet           # avisos vigentes/recentes do INMET (RSS)
 python scripts/reconstruir.py             # snapshots/tratados → derivados + saúde + índice + boletim
 python -m pytest -q                       # testes offline (fixtures reais e malformadas)
 streamlit run app.py                      # dashboard local
@@ -155,3 +156,27 @@ do limite interno de 500 MB de dados / 1 GB de repositório.
 Mostrar instante da observação, da coleta e do processamento, idade do dado e
 cadência esperada. Usar "última observação disponível". Nunca fabricar tempo real a
 partir de histórico. Índice mensal nunca é apresentado como métrica "ao vivo".
+
+### Página "Brasil agora" — frescor e tolerâncias
+
+`pulso.qualidade.estado_frescor(fonte, emitido_em_utc, coletado_em_utc, agora)`:
+
+| Fonte | Tolerância para `AO VIVO` | Fora disso |
+|---|---|---|
+| `open_meteo_current` (tempo presente) | < 15 min desde a coleta | `DESATUALIZADO` (mostra há quanto tempo) |
+| `inmet_avisos` (feed RSS) | < 5 min desde a coleta | `DESATUALIZADO` |
+| sem leitura | — | `SEM_DADO` |
+
+- Cache curto no app: `st.cache_data(ttl=120)` para o tempo presente e `ttl=180` para o
+  INMET (2–3 min, compartilhado no processo do Streamlit).
+- Cada card exibe **emitido pela fonte em**, **válido até** e **coletado pelo sistema em**
+  (convertidos para BRT na tela; guardados em UTC).
+- Sem avisos vigentes → mensagem "Sem avisos vigentes na fonte oficial", que **não** é
+  afirmação de risco zero.
+- Tempo presente = modelo numérico (Open-Meteo `current`), **não** reanálise; 15 marcadores
+  pontuais, sem interpolação do território.
+- Avisos do INMET: texto, severidade e áreas **como a fonte publica** — o projeto não cria
+  nem edita alertas. Vigência derivada de `inicio_utc <= agora < fim_utc`.
+- IDAP: seção própria; sem endpoint público validado, o estado é vazio explícito (nada
+  inventado). Quando houver canal validado, mostra o canal informado pela fonte (Cell
+  Broadcast, SMS...) e deixa claro que é cadastro oficial, não interceptação de sinal.

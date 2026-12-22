@@ -34,8 +34,9 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt -r requirements-coleta.txt -r requirements-dev.txt
-      - name: Coleta NOAA + reconstrução (dry-run, sem commit)
+      - name: Coleta NOAA + INMET + reconstrução (dry-run, sem commit)
         run: |
           python scripts/coletar.py noaa
+          python scripts/coletar.py inmet
           python scripts/reconstruir.py
           python -m pytest -q

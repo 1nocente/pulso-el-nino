@@ -116,7 +116,29 @@ heurísticas, não oficiais. Versão atual: `indice-v1`.
   NÃO promovido a produto.**
   Resultado negativo/marginal é publicado como resultado. Nada é "previsão oficial".
 
-## 7. Limites gerais
+## 7. Tempo presente e avisos oficiais (página "Brasil agora")
+
+- **Tempo presente:** bloco `current` da Forecast API do Open-Meteo
+  (`temperature_2m`, `relative_humidity_2m`, `apparent_temperature`, `precipitation`,
+  `weather_code`), 1 chamada por cidade-sentinela. É **modelo numérico**, não estação
+  nem reanálise; o ponto é o centroide do pixel do modelo (~0,25°). São 15 marcadores
+  pontuais: **não há interpolação** do território a partir deles.
+- **Avisos INMET:** feed RSS oficial (`apiprevmet3.inmet.gov.br/avisos/rss`). O texto,
+  a severidade (Perigo Potencial / Perigo / Grande Perigo), as áreas e o link são
+  reproduzidos **como a fonte publica** — o projeto não cria, não edita e não
+  reclassifica alertas. Vigência derivada do intervalo do próprio aviso
+  (`inicio_utc <= agora < fim_utc`, fim exclusivo); datas do feed em UTC, exibidas em BRT.
+- **Frescor:** `AO VIVO` se a coleta tem < 15 min (clima) ou < 5 min (INMET);
+  senão `DESATUALIZADO`, mostrando há quanto tempo foi coletado. Cada card traz
+  emitido pela fonte / válido até / coletado pelo sistema.
+- **Ausência de aviso não é risco zero:** "Sem avisos vigentes na fonte oficial" diz
+  apenas que o feed não tinha aviso vigente no instante da coleta.
+- **IDAP:** registros públicos da Defesa Civil seriam exibidos com o canal informado
+  pela fonte (Cell Broadcast, SMS...), sempre rotulados como cadastro oficial — **não**
+  é interceptação de sinal de celular. Sem endpoint público validado, a seção fica
+  vazia e diz isso; nenhum registro é inventado.
+
+## 8. Limites gerais
 
 - Projeto experimental de portfólio. **Não é alerta oficial** e não substitui
   NOAA/CPC, CPTEC/INPE, INMET, CEMADEN, Defesa Civil, ONS.

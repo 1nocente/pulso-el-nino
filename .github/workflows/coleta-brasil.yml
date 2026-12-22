@@ -1,6 +1,7 @@
 name: coleta-brasil
 
-# Coleta Open-Meteo (15 cidades), ONS (EAR/ENA) e INPE (focos). Diária.
+# Coleta Open-Meteo (15 cidades: previsão, reanálise e tempo presente), ONS (EAR/ENA),
+# INPE (focos) e INMET (avisos vigentes via RSS). Diária.
 on:
   schedule:
     - cron: "30 8 * * *"
@@ -31,6 +32,7 @@ jobs:
           python scripts/coletar.py open_meteo
           python scripts/coletar.py ons
           python scripts/coletar.py inpe
+          python scripts/coletar.py inmet
       - name: Reconstruir tratados e boletim
         run: python scripts/reconstruir.py
       - name: Testes

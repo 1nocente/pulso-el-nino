@@ -41,7 +41,13 @@ clima e a energia do Brasil — e dá para antecipar o risco com evidências?
 - **Saúde NOC com 4 datas** (referência, fim do período, publicação esperada, última coleta)
   e CHIRPS incluído: RONI de SON/2026 em 22/12/2026 é **SAUDAVEL** (atraso 37 d, tolerância 45 d).
 - **Boletim semanal determinístico** (template, sem LLM, sem chave).
-- **Dashboard Streamlit** em pt-BR, 9 páginas, lê dados reais tratados.
+- **Dashboard Streamlit** em pt-BR, 10 páginas, lê dados reais tratados.
+- **Página "Brasil agora"**: tempo presente do Open-Meteo (bloco `current`, modelo — não
+  reanálise) em marcadores pontuais das 15 cidades-sentinela, **sem interpolação**, e os
+  **avisos oficiais vigentes do INMET** (feed RSS, texto e severidade originais), com badge
+  `AO VIVO` / `DESATUALIZADO` por tolerância (15 min clima, 5 min INMET) e, em cada card,
+  emitido pela fonte / válido até / coletado pelo sistema. Seção separada de **registros
+  públicos da Defesa Civil (IDAP)** — estado vazio explícito, não é interceptação de sinal.
 
 Nada aqui é número inventado: toda tabela tratada deriva de coletas reais em
 `data/bruto/` (com hash) e `data/tratado/`.
@@ -70,8 +76,10 @@ sem cartão, sem LLM obrigatório.
 | ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
 | INPE Queimadas | focos de calor | satélite (pixel quente) | atribuição INPE |
 | CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI Experimental, correlação) | satélite + estações | CC BY 4.0 |
+| INMET (avisos RSS) | avisos meteorológicos vigentes | aviso oficial | domínio público |
+| Open-Meteo `current` | tempo presente (15 cidades) | modelo numérico | CC BY 4.0 |
 
-Fontes ainda condicionais (INMET, NASA GPM, ERA5-Land, CEMADEN, ANA) só entram após
+Fontes ainda condicionais (INMET estações automáticas, IDAP, NASA GPM, ERA5-Land, CEMADEN, ANA) só entram após
 viabilidade documentada — não bloqueiam o MVP.
 
 ## Metodologia (resumo; completo em `docs/metodologia.md`)

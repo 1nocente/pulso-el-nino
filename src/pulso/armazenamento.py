@@ -78,6 +78,7 @@ TABELAS_DERIVADAS = {
     "clima_anomalias_cidade_dia", "metricas_regionais", "correlacao_defasagem",
     "correlacao_defasagem_longa", "chuva_mensal_spi", "modelos_metricas",
     "modelos_resumo", "indice_setor_dia", "saude_fontes", "incidentes",
+    "clima_agora_cidade", "inmet_avisos",
 }
 
 
@@ -142,6 +143,7 @@ RETENCAO_SNAPSHOTS_DIAS = {
     "inpe": 30,        # CSV diário ~0,8 MB → mantém 30 dias (~24 MB)
     "noaa": 365,       # 3 arquivos pequenos por coleta; mantém o snapshot atual + 365 dias de manifesto
     "ons": 400,        # CSV anual (~150 KB) → mantém o ano corrente + anterior
+    "inmet": 7,        # feed RSS (~170 KB por coleta) → mantém 7 dias
 }
 RETENCAO_PREVISOES_EMISSOES = 5       # guarda as 5 últimas emissões de previsão (7 dias cada)
 RETENCAO_EXECUCOES_DIAS = 180         # execuções do pipeline: 180 dias

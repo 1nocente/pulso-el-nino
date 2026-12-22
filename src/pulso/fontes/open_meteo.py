@@ -18,6 +18,8 @@ URL_FORECAST = "https://api.open-meteo.com/v1/forecast"
 URL_ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
 
 DAILY = "precipitation_sum,temperature_2m_max,temperature_2m_min"
+CURRENT = ("temperature_2m,relative_humidity_2m,apparent_temperature,"
+           "precipitation,weather_code")
 
 
 def montar_url_forecast(lat: float, lon: float, fuso: str, dias: int = 7) -> str:
@@ -98,3 +100,67 @@ def motivo_ausencia(valor) -> str | None:
     if valor is None or (isinstance(valor, float) and valor != valor):
         return "sem dado na resposta da fonte"
     return None
+
+
+# --- Tempo presente (current) ------------------------------------------------
+# Endpoint: a mesma Forecast API, com `current=...`. É **modelo numérico**, não
+# estação e não reanálise: é a melhor estimativa de agora para o ponto pedido.
+def montar_url_current(lat: float, lon: float, fuso: str) -> str:
+    return (f"{URL_FORECAST}?latitude={lat}&longitude={lon}&current={CURRENT}"
+            f"&timezone={fuso}")
+
+
+def parsear_current(conteudo: bytes, cidade: str, coletado_em_utc: str) -> dict:
+    """Converte a resposta `current` em um registro de observação imediata.
+
+    Devolve dict com: cidade, emitido_em_utc (timestamp da leitura na fonte, em
+    ISO UTC), temperatura_c, sensacao_c, umidade_pct, precipitacao_mm,
+    weather_code, weather_texto, coletado_em_utc, lat_modelo, lon_modelo.
+    """
+    d = json.loads(conteudo.decode("utf-8"))
+    cur = d.get("current") or {}
+    if not cur or cur.get("time") is None:
+        raise ValueError("resposta do Open-Meteo sem bloco 'current'")
+    t = pd.Timestamp(cur["time"])
+    if t.tzinfo is None:
+        # a API devolve hora local do fuso pedido; converte para UTC
+        fuso = d.get("timezone") or "UTC"
+        t = t.tz_localize(fuso)
+    emitido = t.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+    code = cur.get("weather_code")
+    return {
+        "cidade": cidade,
+        "emitido_em_utc": emitido,
+        "temperatura_c": _num(cur.get("temperature_2m")),
+        "sensacao_c": _num(cur.get("apparent_temperature")),
+        "umidade_pct": _num(cur.get("relative_humidity_2m")),
+        "precipitacao_mm": _num(cur.get("precipitation")),
+        "weather_code": int(code) if code is not None else None,
+        "weather_texto": texto_tempo(code),
+        "coletado_em_utc": coletado_em_utc,
+        "lat_modelo": d.get("latitude"),
+        "lon_modelo": d.get("longitude"),
+    }
+
+
+# Códigos WMO (weather_code) — descrição curta em pt-BR
+WMO = {
+    0: "Céu limpo", 1: "Predominantemente limpo", 2: "Parcialmente nublado",
+    3: "Nublado", 45: "Nevoeiro", 48: "Nevoeiro com geada",
+    51: "Garoa fraca", 53: "Garoa moderada", 55: "Garoa intensa",
+    56: "Garoa congelante fraca", 57: "Garoa congelante intensa",
+    61: "Chuva fraca", 63: "Chuva moderada", 65: "Chuva intensa",
+    66: "Chuva congelante fraca", 67: "Chuva congelante intensa",
+    71: "Neve fraca", 73: "Neve moderada", 75: "Neve intensa",
+    77: "Grãos de neve", 80: "Pancadas de chuva fracas", 81: "Pancadas de chuva moderadas",
+    82: "Pancadas de chuva violentas", 85: "Pancadas de neve fracas",
+    86: "Pancadas de neve intensas", 95: "Trovoada", 96: "Trovoada com granizo leve",
+    99: "Trovoada com granizo forte",
+}
+
+
+def texto_tempo(code) -> str:
+    try:
+        return WMO.get(int(code), "Código WMO desconhecido")
+    except (TypeError, ValueError):
+        return "Código WMO desconhecido"

@@ -52,6 +52,30 @@ cotas/termos; revalidar ao atualizar dependências.
   Coleta 2026-12-22 trouxe 2026-12-21 (7.381 focos) e 2026-12-22 (489 focos — dia ainda
   em andamento, dado parcial: não comparar diretamente com dia completo).
 
+### INMET — avisos meteorológicos (RSS) e tempo presente Open-Meteo `current` (verificação ao vivo 2026-12-22)
+
+- **INMET avisos (RSS):** `https://apiprevmet3.inmet.gov.br/avisos/rss` — HTTP 200, 173.887 bytes,
+  XML RSS 2.0, `<copyright>public domain</copyright>`, idioma pt-BR. 89 `<item>` na coleta de
+  2026-12-22; campos por item: `title` ("Aviso de <Evento>. Severidade Grau: <Severidade>"),
+  `link`, `description` (CDATA com tabela HTML: Status, Evento, Severidade, Início, Fim,
+  Descrição, Área, Link Gráfico), `pubDate`, `guid`. Severidades observadas: *Perigo Potencial*,
+  *Perigo*, *Grande Perigo* (mantidas como a fonte escreve). Datas no feed em UTC
+  (`2026-12-22 09:00:00.0`); a página pública `https://avisos.inmet.gov.br/<id>` mostra o aviso.
+  O feed traz avisos **vigentes e recentes** — a vigência é derivada de `inicio <= agora < fim`.
+  **Não** é serviço de alerta em tempo real garantido: é o canal oficial publicado pelo INMET.
+- **Open-Meteo `current` (tempo presente):** `https://api.open-meteo.com/v1/forecast?latitude=..
+  &longitude=..&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,
+  weather_code&timezone=..` — HTTP 200; resposta traz `current.time` (hora local do fuso pedido,
+  passo de 15 min), `temperature_2m`, `relative_humidity_2m`, `apparent_temperature`,
+  `precipitation`, `weather_code` (código WMO). É **modelo numérico**, não estação e não
+  reanálise ERA5 — por isso fica numa seção separada ("Brasil agora") e é rotulado como tal.
+  O ponto retornado é o centroide do pixel do modelo (~0,25°), não a estação.
+
+**IDAP (Defesa Civil):** não há endpoint público de dados abertos validado ao vivo em 2026-12-22
+(os endereços testados não responderam ou não expõem registros). A seção "Registros públicos da
+Defesa Civil (IDAP)" existe na página com o estado vazio explícito — nenhum registro é inventado —
+e só será preenchida quando um canal público validado for verificado.
+
 ## Fontes condicionais (não integradas no MVP — só após viabilidade)
 
 | Fonte | Uso pretendido | Motivo de não integrar agora | Critério de entrada |
@@ -61,7 +85,8 @@ cotas/termos; revalidar ao atualizar dependências.
 | ERA5-Land / Copernicus | Reanálise de alta resolução | Exige conta/CDS API | Custo zero e termos verificados |
 | CEMADEN | Alertas/pluviômetros | Termos a verificar | Fonte estável e termos |
 | ANA / HidroWeb | Hidrologia | Termos/estabilidade a verificar | Fonte estável e termos |
-| Avisos INMET / Defesa Civil | Alertas oficiais | Uso não é o objetivo do MVP | Fonte estável e termos |
+| Avisos INMET (RSS) | Alertas oficiais vigentes | **Integrado** (página "Brasil agora") | — |
+| IDAP / Defesa Civil (registros) | Registros de alertas por canal | Sem endpoint público validado ao vivo | Canal público estável + termos |
 | Digital (páginas públicas) | Observabilidade digital | Laboratório separado | Termos verificados; sem inferência climática |
 
 ## Princípios

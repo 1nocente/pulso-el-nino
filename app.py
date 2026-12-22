@@ -25,6 +25,8 @@ from pulso import analise as an  # noqa: E402
 from pulso import armazenamento as arm  # noqa: E402
 from pulso import cidades as cid  # noqa: E402
 from pulso import indice as ind  # noqa: E402
+from pulso import qualidade as q  # noqa: E402
+from pulso.fontes import inmet  # noqa: E402
 
 st.set_page_config(page_title="Pulso El Niño", page_icon="🌊", layout="wide")
 
@@ -79,6 +81,38 @@ def badge(texto: str, cor: str) -> str:
     return f'<span class="badge" style="background:{cor}">{texto}</span>'
 
 
+COR_FRESCOR = {"AO_VIVO": "#2f9e44", "DESATUALIZADO": "#f08c00", "SEM_DADO": "#868e96"}
+
+
+def badge_frescor(estado: str) -> str:
+    return badge(estado.replace("_", " "), COR_FRESCOR.get(estado, "#868e96"))
+
+
+def fmt_brasilia(iso_utc: str | None) -> str:
+    """ISO UTC -> 'dd/mm HH:MM (BRT)'. Sem dado -> 'n/d'."""
+    if not iso_utc:
+        return "n/d"
+    try:
+        t = pd.Timestamp(str(iso_utc))
+        if t.tzinfo is None:
+            t = t.tz_localize("UTC")
+        return t.tz_convert("America/Sao_Paulo").strftime("%d/%m %H:%M (BRT)")
+    except (ValueError, TypeError):
+        return str(iso_utc)
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def tempo_agora() -> pd.DataFrame:
+    """Tempo presente (Open-Meteo `current`) — cache de 2 min no processo."""
+    return arm.ler_tratado("clima_agora_cidade")
+
+
+@st.cache_data(ttl=180, show_spinner=False)
+def avisos_inmet() -> pd.DataFrame:
+    """Avisos do INMET (feed RSS) — cache compartilhado de 3 min."""
+    return arm.ler_tratado("inmet_avisos")
+
+
 def fase_atual():
     enso = tabela("enso_indices")
     if enso.empty:
@@ -116,9 +150,9 @@ def texto_fase(f) -> str:
 # --------------------------------------------------------------------------
 st.sidebar.title("🌊 Pulso El Niño")
 st.sidebar.caption("Plataforma brasileira de inteligência climática e monitoramento NOC")
-paginas = ["Visão geral", "Monitor ENSO", "Monitor Brasil", "Inteligência ambiental",
-           "Energia", "Centro de incidentes", "Observabilidade dos dados",
-           "Laboratório ML", "Metodologia e fontes"]
+paginas = ["Visão geral", "Brasil agora", "Monitor ENSO", "Monitor Brasil",
+           "Inteligência ambiental", "Energia", "Centro de incidentes",
+           "Observabilidade dos dados", "Laboratório ML", "Metodologia e fontes"]
 pagina = st.sidebar.radio("Navegação", paginas, label_visibility="collapsed")
 versao = arm.versao_dados()
 st.sidebar.markdown("---")
@@ -199,6 +233,148 @@ if pagina == "Visão geral":
         vis = ult[["cidade", "data"] + num].copy()
         vis[num] = vis[num].astype(float).round(1)
         st.dataframe(vis, width="stretch", hide_index=True)
+
+# --------------------------------------------------------------------------
+# 1b. Brasil agora — tempo presente (Open-Meteo) e avisos oficiais (INMET)
+# --------------------------------------------------------------------------
+elif pagina == "Brasil agora":
+    st.title("Brasil agora — tempo presente e alertas oficiais vigentes")
+    st.caption("Tempo presente: Open-Meteo Forecast API, bloco `current` (modelo numérico, "
+               "não estação e não reanálise). Avisos: feed RSS oficial do INMET "
+               "(apiprevmet3.inmet.gov.br/avisos/rss), reproduzidos como a fonte publica. "
+               "Marcadores pontuais nas 15 cidades-sentinela — NÃO há interpolação para o país inteiro.")
+
+    agora_ts = pd.Timestamp.now(tz="UTC").to_pydatetime()
+    agora = tempo_agora()
+    avisos = avisos_inmet()
+
+    # ---- 1) Tempo presente -------------------------------------------------
+    st.subheader("Tempo presente — 15 cidades-sentinela")
+    if agora.empty:
+        st.warning("Sem leitura de tempo presente. Rode `python scripts/coletar.py open_meteo`.")
+    else:
+        coleta_max = agora["coletado_em_utc"].max()
+        emis_max = agora["emitido_em_utc"].max()
+        fr = q.estado_frescor("open_meteo_current", emis_max, coleta_max, agora_ts)
+        c0 = st.columns([2, 2, 3, 3])
+        c0[0].markdown(badge_frescor(fr["estado"]), unsafe_allow_html=True)
+        c0[1].caption(f"idade da coleta: {fr['minutos_desde_coleta']} min "
+                      f"(tolerância {fr['tolerancia_min']} min)")
+        c0[2].caption(f"emitido pela fonte: {fmt_brasilia(emis_max)}")
+        c0[3].caption(f"coletado pelo sistema: {fmt_brasilia(coleta_max)}")
+        if fr["estado"] == "DESATUALIZADO":
+            st.warning(f"Leitura com {fr['minutos_desde_coleta']} min — acima da tolerância de "
+                       f"{fr['tolerancia_min']} min. Dado DESATUALIZADO.")
+        st.caption("Cobertura: 15 pontos (capitais-sentinela). Cada marcador é a leitura do "
+                   "modelo para aquele ponto; o mapa não representa o território todo.")
+
+        regioes = ["Todas"] + sorted(agora["regiao"].dropna().unique().tolist())
+        ufs = ["Todas"] + sorted(agora["uf"].dropna().unique().tolist())
+        f1, f2 = st.columns(2)
+        regiao_sel = f1.selectbox("Filtrar por região", regioes, key="ag_regiao")
+        uf_sel = f2.selectbox("Filtrar por UF", ufs, key="ag_uf")
+        vis = agora.copy()
+        if regiao_sel != "Todas":
+            vis = vis[vis["regiao"] == regiao_sel]
+        if uf_sel != "Todas":
+            vis = vis[vis["uf"] == uf_sel]
+        vis = vis.dropna(subset=["temperatura_c"])
+
+        if not vis.empty:
+            mapa = px.scatter_map(
+                vis, lat="lat_modelo", lon="lon_modelo", color="temperatura_c",
+                hover_name="nome", hover_data={"uf": True, "regiao": True,
+                                               "sensacao_c": True, "umidade_pct": True,
+                                               "weather_texto": True, "temperatura_c": True},
+                color_continuous_scale="RdYlBu_r", range_color=(-5, 45), zoom=3.4,
+                center={"lat": -15.0, "lon": -52.0}, height=520,
+                labels={"temperatura_c": "Temp. (°C)"})
+            mapa.update_layout(template="plotly_dark",
+                               title="Tempo presente — marcadores pontuais (Open-Meteo current)")
+            st.plotly_chart(mapa, width="stretch")
+            st.caption("Pontos = 15 cidades-sentinela (3 por região). Sem interpolação. "
+                       "Lat/lon exibidos são o centroide do pixel do modelo, não a estação.")
+
+            tab = vis[["nome", "uf", "regiao", "temperatura_c", "sensacao_c", "umidade_pct",
+                       "precipitacao_mm", "weather_texto", "emitido_em_utc", "coletado_em_utc"]].copy()
+            tab["emitido (BRT)"] = tab["emitido_em_utc"].map(fmt_brasilia)
+            tab["coletado (BRT)"] = tab["coletado_em_utc"].map(fmt_brasilia)
+            tab = tab.drop(columns=["emitido_em_utc", "coletado_em_utc"]).rename(columns={
+                "nome": "Cidade", "uf": "UF", "regiao": "Região",
+                "temperatura_c": "Temp. (°C)", "sensacao_c": "Sensação (°C)",
+                "umidade_pct": "Umidade (%)", "precipitacao_mm": "Chuva (mm)",
+                "weather_texto": "Tempo"})
+            st.dataframe(tab.round(1), width="stretch", hide_index=True)
+        else:
+            st.info("Nenhuma cidade no filtro selecionado.")
+
+    # ---- 2) Avisos oficiais vigentes (INMET) -------------------------------
+    st.subheader("Alertas oficiais vigentes — INMET")
+    st.caption("Fonte: feed RSS oficial do INMET. Texto, severidade e áreas são os da fonte; "
+               "o Pulso El Niño não cria nem edita alertas.")
+    if avisos.empty:
+        st.info("Sem avisos na tabela tratada. Rode `python scripts/coletar.py inmet`.")
+    else:
+        coleta_av = avisos["coletado_em_utc"].max()
+        fr_av = q.estado_frescor("inmet_avisos", coleta_av, coleta_av, agora_ts)
+        ca = st.columns([2, 2, 3, 3])
+        ca[0].markdown(badge_frescor(fr_av["estado"]), unsafe_allow_html=True)
+        ca[1].caption(f"coletado há {fr_av['minutos_desde_coleta']} min "
+                      f"(tolerância {fr_av['tolerancia_min']} min)")
+        ca[2].caption(f"coletado pelo sistema: {fmt_brasilia(coleta_av)}")
+        ca[3].caption(f"avisos no feed: {len(avisos)}")
+        if fr_av["estado"] == "DESATUALIZADO":
+            st.warning(f"Feed coletado há {fr_av['minutos_desde_coleta']} min — acima da "
+                       f"tolerância de {fr_av['tolerancia_min']} min. Dado DESATUALIZADO.")
+        lista = avisos.to_dict("records")
+        inmet.marcar_vigencia(lista, agora_ts)
+        vigentes = [a for a in lista if a["vigente"]]
+        historico = sorted([a for a in lista if not a["vigente"]],
+                           key=lambda a: str(a.get("fim_utc") or ""), reverse=True)
+        ver_hist = st.toggle(f"Ver histórico recente (expirados: {len(historico)})",
+                             value=False, key="inmet_hist")
+        cont = inmet.resumo_por_severidade(lista, apenas_vigentes=True)
+        st.markdown(" ".join(
+            f"{badge(f'{k}: {v}', inmet.COR_SEVERIDADE[k])}" for k, v in cont.items()
+        ), unsafe_allow_html=True)
+        if not vigentes:
+            st.info("Sem avisos vigentes na fonte oficial.")
+            st.caption("Isto não significa risco zero: significa apenas que o feed do INMET "
+                       "não tem aviso vigente no momento da coleta.")
+        mostrar = vigentes if not ver_hist else (vigentes + historico)
+        for a in mostrar:
+            titulo = f"{a['evento']} — {a['severidade']}" + ("" if a["vigente"] else " (expirado)")
+            with st.expander(titulo, expanded=bool(a["vigente"])):
+                st.markdown(badge(a["severidade"], inmet.COR_SEVERIDADE.get(a["severidade"],
+                                                                           "#495057"))
+                            + " " + badge("VIGENTE" if a["vigente"] else "EXPIRADO",
+                                          "#2f9e44" if a["vigente"] else "#868e96"),
+                            unsafe_allow_html=True)
+                st.caption(f"Emitido pela fonte em: {fmt_brasilia(a.get('inicio_utc'))} · "
+                           f"válido até: {fmt_brasilia(a.get('fim_utc'))} · "
+                           f"coletado pelo sistema em: {fmt_brasilia(a.get('coletado_em_utc'))}")
+                st.write(a.get("descricao") or "")
+                if a.get("areas"):
+                    st.caption(f"Áreas afetadas (como na fonte): {a['areas']}")
+                if a.get("link_grafico") or a.get("link"):
+                    st.markdown(f"[Abrir aviso oficial no INMET]({a.get('link_grafico') or a.get('link')})")
+        if ver_hist and not historico:
+            st.caption("Nenhum aviso expirado no feed.")
+
+    # ---- 3) Registros públicos da Defesa Civil (IDAP) ----------------------
+    st.subheader("Registros públicos da Defesa Civil (IDAP)")
+    st.caption("Reflete o **cadastro oficial** publicado pela Defesa Civil (IDAP — Interface de "
+               "Divulgação de Alertas Públicos), com o canal informado pela fonte (Cell Broadcast, "
+               "SMS, etc.). **Não é interceptação direta de sinal de celular** e não é alerta em "
+               "tempo real.")
+    idap = tabela("idap_alertas")
+    if idap.empty:
+        st.info("Sem registros do IDAP coletados. O canal de dados abertos do IDAP ainda não "
+                "foi validado neste projeto — nenhum registro é inventado.")
+        st.caption("Quando houver um endpoint público validado, os registros aparecem aqui com "
+                   "canal, município, data/hora e link oficial.")
+    else:
+        st.dataframe(idap, width="stretch", hide_index=True)
 
 # --------------------------------------------------------------------------
 # 2. Monitor ENSO

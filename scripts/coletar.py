@@ -21,7 +21,7 @@ import pandas as pd  # noqa: E402
 from pulso import armazenamento as arm  # noqa: E402
 from pulso import cidades as cid  # noqa: E402
 from pulso import qualidade as q  # noqa: E402
-from pulso.fontes import chirps, inpe, noaa, ons, open_meteo  # noqa: E402
+from pulso.fontes import chirps, inmet, inpe, noaa, ons, open_meteo  # noqa: E402
 from pulso.fontes.http import ErroFonte, obter  # noqa: E402
 
 
@@ -216,6 +216,65 @@ def coletar_chirps(anos: int = 30, intervalo_s: float = 0.6, max_meses: int | No
             "status": status, "rel": {"lidos": len(df) + erros, "aceitos": len(df), "rejeitados": erros}}
 
 
+def coletar_open_meteo_current() -> dict:
+    """Coleta o tempo PRESENTE (bloco `current` da Forecast API) das 15 cidades.
+
+    É modelo numérico, não estação e não reanálise. Uma chamada por cidade.
+    Grava `clima_agora_cidade` (snapshot da última leitura por cidade) com o
+    timestamp de emissão da fonte e o de coleta pelo sistema.
+    """
+    inicio = arm.agora_utc()
+    linhas, erros = [], 0
+    for c in cid.CIDADES_SENTINELA:
+        try:
+            url = open_meteo.montar_url_current(c.latitude, c.longitude, c.fuso)
+            r = obter(url, timeout=30)
+            reg = open_meteo.parsear_current(r.conteudo, c.codigo, inicio)
+            reg["nome"] = c.nome
+            reg["uf"] = c.uf
+            reg["regiao"] = c.regiao
+            linhas.append(reg)
+        except (ErroFonte, ValueError):
+            erros += 1
+    if linhas:
+        df = pd.DataFrame(linhas)
+        arm.salvar_tratado("clima_agora_cidade", df, chave=["cidade"], fonte="open_meteo_current")
+    status = "SUCESSO" if erros == 0 else ("PARCIAL" if linhas else "FALHA")
+    return {"fonte": "open_meteo_current", "workflow": "coleta-brasil", "inicio": inicio,
+            "status": status, "rel": {"lidos": len(linhas) + erros, "aceitos": len(linhas),
+                                      "rejeitados": erros},
+            "erro_codigo": None if erros == 0 else "ERRO_PARCIAL",
+            "erro_resumo": None if erros == 0 else f"{erros} chamadas falharam"}
+
+
+def coletar_inmet_avisos() -> dict:
+    """Coleta o feed RSS oficial de avisos do INMET (vigentes e recentes).
+
+    Grava o snapshot do XML em data/bruto/inmet/ e a tabela tratada
+    `inmet_avisos` (texto original da fonte, sem edição). `vigente` é derivado
+    do intervalo inicio/fim do aviso; a UI recalcula com o relógio dela.
+    """
+    inicio = arm.agora_utc()
+    try:
+        r = obter(inmet.URL_RSS, timeout=45)
+        arm.salvar_snapshot("inmet", "avisos_rss.xml", r.conteudo, inmet.URL_RSS, inicio)
+        avisos = inmet.parsear_rss(r.conteudo, inicio)
+    except (ErroFonte, ValueError) as e:
+        return {"fonte": "inmet_avisos", "workflow": "coleta-brasil", "inicio": inicio,
+                "status": "FALHA", "rel": {"lidos": 0, "aceitos": 0, "rejeitados": 1},
+                "erro_codigo": "RSS_FALHOU", "erro_resumo": str(e)[:200]}
+    if not avisos:
+        # feed válido e sem avisos: registra tabela vazia com as colunas
+        df = pd.DataFrame(columns=["id", "titulo", "evento", "severidade", "status_fonte",
+                                   "inicio_utc", "fim_utc", "descricao", "areas", "link",
+                                   "link_grafico", "pub_date", "coletado_em_utc"])
+    else:
+        df = pd.DataFrame(avisos)
+    arm.salvar_tratado("inmet_avisos", df, chave=["id"], fonte="inmet_avisos")
+    return {"fonte": "inmet_avisos", "workflow": "coleta-brasil", "inicio": inicio,
+            "status": "SUCESSO", "rel": {"lidos": len(df), "aceitos": len(df), "rejeitados": 0}}
+
+
 def registrar_execucoes(lista: list[dict]) -> None:
     linhas = []
     for e in lista:
@@ -231,7 +290,8 @@ def registrar_execucoes(lista: list[dict]) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Coleta Pulso El Niño")
-    ap.add_argument("fonte", choices=["noaa", "open_meteo", "ons", "inpe", "chirps", "todas"])
+    ap.add_argument("fonte", choices=["noaa", "open_meteo", "ons", "inpe", "chirps", "inmet",
+                                       "todas"])
     ap.add_argument("--sem-historico", action="store_true",
                     help="não baixar reanálise ERA5 do Open-Meteo (só previsão)")
     ap.add_argument("--dias-inpe", type=int, default=2)
@@ -242,18 +302,22 @@ def main(argv=None) -> int:
     ap.add_argument("--meses-chirps", type=str, default=None)
     args = ap.parse_args(argv)
     execucoes: list[dict] = []
-    alvos = ["noaa", "open_meteo", "ons", "inpe"] if args.fonte == "todas" else [args.fonte]
+    alvos = (["noaa", "open_meteo", "ons", "inpe", "inmet"] if args.fonte == "todas"
+             else [args.fonte])
     for alvo in alvos:
         try:
             if alvo == "noaa":
                 execucoes.append(coletar_noaa())
             elif alvo == "open_meteo":
                 execucoes.extend(coletar_open_meteo(usar_historico=not args.sem_historico))
+                execucoes.append(coletar_open_meteo_current())
             elif alvo == "ons":
                 execucoes.extend(coletar_ons())
             elif alvo == "inpe":
                 execucoes.append(coletar_inpe(dias=args.dias_inpe,
                                               incluir_hoje=args.incluir_hoje_inpe))
+            elif alvo == "inmet":
+                execucoes.append(coletar_inmet_avisos())
             elif alvo == "chirps":
                 alvo_meses = None
                 if args.meses_chirps:

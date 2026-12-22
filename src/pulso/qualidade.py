@@ -222,3 +222,46 @@ def registro_execucao(fonte: str, workflow: str, inicio_utc: str, fim_utc: str,
         "erro_codigo": erro_codigo,
         "erro_resumo": erro_resumo,
     }
+
+
+# --- Frescor de dados "ao vivo" (tempo presente e avisos) -------------------
+# Tolerância para o badge AO VIVO: < 15 min para clima (Open-Meteo current) e
+# < 5 min para avisos do INMET (feed RSS com cache curto). Fora disso: DESATUALIZADO.
+TOLERANCIA_AO_VIVO_MIN = {"open_meteo_current": 15, "inmet_avisos": 5}
+
+
+def estado_frescor(fonte: str, emitido_em_utc: str | None,
+                   coletado_em_utc: str | None = None,
+                   agora: datetime | None = None) -> dict:
+    """Classifica o frescor de uma observação "ao vivo".
+
+    Devolve: estado ("AO_VIVO" | "DESATUALIZADO" | "SEM_DADO"), minutos_desde_coleta,
+    minutos_desde_emissao, tolerancia_min, emitido_em_utc, coletado_em_utc.
+    `minutos_desde_coleta` é o que vale para o badge (quando o sistema leu a fonte);
+    a idade da emissão é informada à parte.
+    """
+    agora = agora or datetime.now(timezone.utc)
+    tol = TOLERANCIA_AO_VIVO_MIN.get(fonte, 15)
+    ref = _dt(coletado_em_utc) or _dt(emitido_em_utc)
+    if ref is None:
+        return {"estado": "SEM_DADO", "minutos_desde_coleta": None,
+                "minutos_desde_emissao": None, "tolerancia_min": tol,
+                "emitido_em_utc": emitido_em_utc, "coletado_em_utc": coletado_em_utc}
+    desde_coleta = max(0.0, (agora - ref).total_seconds() / 60.0)
+    emissao = _dt(emitido_em_utc)
+    desde_emissao = max(0.0, (agora - emissao).total_seconds() / 60.0) if emissao else None
+    estado = "AO_VIVO" if desde_coleta < tol else "DESATUALIZADO"
+    return {"estado": estado, "minutos_desde_coleta": round(desde_coleta, 1),
+            "minutos_desde_emissao": None if desde_emissao is None else round(desde_emissao, 1),
+            "tolerancia_min": tol, "emitido_em_utc": emitido_em_utc,
+            "coletado_em_utc": coletado_em_utc}
+
+
+def _dt(valor: str | None) -> datetime | None:
+    if not valor:
+        return None
+    try:
+        d = datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
