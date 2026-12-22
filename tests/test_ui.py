@@ -103,3 +103,17 @@ def test_tema_oficial_configurado():
 def test_app_usa_um_unico_bloco_de_estilo():
     assert APP.count("st.markdown(ui.css()") == 1
     assert "<style>" not in APP.split("ui.css()")[1]
+
+
+def test_hero_mobile_nao_usa_imagem_com_texto():
+    """No celular o fundo do cabeçalho é o recorte do mapa, sem texto do banner."""
+    from pulso import ui_tema as ui
+    assert ui.banner_mapa_data_uri().startswith("data:image/webp;base64,")
+    assert ui.banner_mapa_data_uri() != ui.banner_data_uri()
+    css = ui.css()
+    assert ".noc-hero-img-mobile" in css
+    assert APP.count("noc-hero-img-mobile") == 1
+    # o recorte do mapa tem que existir e ser menor que o banner inteiro
+    banner = RAIZ / "docs" / "assets" / "banner_dashboard.webp"
+    mapa = RAIZ / "docs" / "assets" / "banner_mapa.webp"
+    assert mapa.exists() and mapa.stat().st_size < banner.stat().st_size

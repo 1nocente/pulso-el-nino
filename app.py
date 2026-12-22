@@ -331,8 +331,13 @@ def cabecalho():
     """Faixa de produto no topo: banner + nome + frase + selo de frescor + aviso."""
     f = fase_atual()
     uri = ui.banner_data_uri()
-    img = (f'<img class="noc-hero-img" src="{uri}" alt="Pulso El Niño — NOC do clima e da '
-           'energia do Brasil" />') if uri else ""
+    uri_m = ui.banner_mapa_data_uri()
+    img = ""
+    if uri:
+        img = (f'<img class="noc-hero-img" src="{uri}" alt="Pulso El Niño — NOC do clima e da '
+               'energia do Brasil" />')
+        img += (f'<img class="noc-hero-img-mobile" src="{uri_m}" alt="Mapa do Brasil com a malha '
+                'de cidades-sentinela" />')
     selos = []
     agora_d, meta_d = tempo_agora()
     if not agora_d.empty:
@@ -1352,48 +1357,3 @@ método e estado de saúde da coleta.
 """)
     st.caption("Órgãos oficiais: NOAA/CPC · CPTEC/INPE · INMET · CEMADEN · Defesa Civil · ONS")
     rodape()
-
-# --------------------------------------------------------------------------
-# 9. Metodologia e fontes
-# --------------------------------------------------------------------------
-elif pagina == "Metodologia e fontes":
-    st.title("Metodologia e fontes")
-    st.markdown("""
-**Pulso El Niño** é um observatório público e experimental. Cada número tem fonte, data,
-método e estado de saúde da coleta.
-
-### Fontes (ver docs/fontes.md para o registro completo)
-| Fonte | Uso | Tipo de dado | Licença |
-|---|---|---|---|
-| NOAA/CPC | RONI, ONI, semanal Niño | índice oficial | domínio público |
-| Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
-| ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
-| INPE Queimadas | focos de calor (só dias completos) | satélite (pixel quente) | atribuição INPE |
-| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI Experimental) | satélite + estações | CC BY 4.0 |
-
-### Métodos
-- **Classificação ENSO:** limiar ±0,5 °C por 5 sobreposições consecutivas (regra NOAA).
-- **Anomalia:** valor − climatologia do mês do ano (sazonalidade sempre considerada).
-- **Z robusto:** (x − mediana) / (1,4826 × MAD); MAD zero → não calculado.
-- **Percentil histórico:** empírico, local, por estação do ano.
-- **SPI-3/6/12 (experimental):** CHIRPS v3.0 (1997–2026), Gamma de 2 parâmetros ajustada
-  SEPARADAMENTE por mês final do acumulado, amostra mínima de 20 anos por mês, correção de
-  Thom para zeros. **Não validado contra o produto do CHC** → tratado como índice
-  SPI Experimental, não oficial.
-- **Correlação com defasagem:** Pearson com remoção da média mensal, só em meses
-  consecutivos; exploração, não causalidade.
-- **ML:** backtest rolling-origin; RONI usado = último já publicado na data de origem
-  (defasagem real de publicação), features padronizadas no treino, baseline = climatologia
-  1991–2020. Resultado atual: ganho marginal (~0,5% MAE) → experimento, não promovido.
-- **Índice experimental:** média ponderada de componentes normalizados 0–100, cobertura ≥ 80%
-  e essenciais presentes; senão "dados insuficientes". Faixas heurísticas, não oficiais.
-
-### Limites
-- Projeto experimental de portfólio. **Não é alerta oficial.**
-- Correlação não demonstra causalidade.
-- EAR/ENA não medem apagão. Foco de calor não é incêndio confirmado.
-- Cidades-sentinela não representam a região inteira.
-- Dados da NOAA são revisáveis; revisões são preservadas no bruto (hash + manifesto).
-- Sistema funciona sem LLM e sem chave.
-""")
-    st.caption("Órgãos oficiais: NOAA/CPC · CPTEC/INPE · INMET · CEMADEN · Defesa Civil · ONS")

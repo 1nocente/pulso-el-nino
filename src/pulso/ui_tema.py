@@ -94,6 +94,7 @@ h3{font-weight:650;}
   margin-bottom:1.1rem;
 }
 .noc-hero.pulso-hero .noc-hero-img{display:block; width:100%; height:270px; object-fit:cover; object-position:100% 58%; opacity:.95;}
+.noc-hero.pulso-hero .noc-hero-img-mobile{display:none;}
 .noc-hero.pulso-hero .noc-hero-overlay{
   position:absolute; inset:0;
   background:linear-gradient(90deg, rgba(6,14,26,.99) 0%, rgba(6,14,26,.97) 40%, rgba(6,14,26,.90) 56%, rgba(6,14,26,.42) 74%, rgba(6,14,26,.08) 100%);
@@ -233,7 +234,9 @@ section[data-testid="stSidebar"] .stRadio label:has(input:checked){
 /* ---------- Responsivo (celular) ---------- */
 @media (max-width: 820px){
   .block-container{padding-left:.8rem; padding-right:.8rem; padding-top:.9rem;}
-  .noc-hero.pulso-hero .noc-hero-img{height:250px; object-position:82% 40%;}
+  .noc-hero.pulso-hero .noc-hero-img{display:none;}
+  .noc-hero.pulso-hero .noc-hero-img-mobile{display:block; width:100%; height:230px; object-fit:cover;
+    object-position:50% 50%; opacity:.95;}
   .noc-hero.pulso-hero .noc-hero-body{position:relative; padding:16px 16px 18px; max-width:100%;
     background:linear-gradient(180deg, rgba(7,17,31,.55), #07111f 70%);}
   .noc-hero.pulso-hero .noc-hero-overlay{background:linear-gradient(180deg, rgba(6,14,26,.9) 0%, rgba(6,14,26,.82) 60%, rgba(6,14,26,.6) 100%);}
@@ -253,7 +256,7 @@ def css() -> str:
     return CSS.replace("<style>", f"<style id=\"pulso-css-{VERSION}\">", 1)
 
 
-VERSION = "8"
+VERSION = "9"
 
 
 # ---------------------------------------------------------------------------
@@ -361,4 +364,16 @@ def banner_data_uri() -> str:
     p = Path(__file__).resolve().parents[2] / "docs" / "assets" / "banner_dashboard.webp"
     if not p.exists():
         return ""
+    return "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+
+
+def banner_mapa_data_uri() -> str:
+    """Recorte do banner só com o mapa do Brasil, sem nenhum texto da imagem.
+
+    Usado no celular: o título já está escrito em HTML, então a imagem de fundo
+    não pode repetir (nem deixar aparecer pedaço de) o texto do banner.
+    """
+    p = Path(__file__).resolve().parents[2] / "docs" / "assets" / "banner_mapa.webp"
+    if not p.exists():
+        return banner_data_uri()
     return "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
