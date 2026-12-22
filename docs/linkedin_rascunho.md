@@ -27,6 +27,10 @@ Alguns aprendizados concretos:
   não produto.
 - Saúde de fonte precisa de **quatro datas** (referência, fim do período, publicação
   esperada e última coleta) — senão o RONI de SON/2026 aparece "atrasado" sem estar.
+- Tempo presente e aviso oficial não são a mesma coisa: uma página separada ("Brasil
+  agora") mostra 15 marcadores pontuais do modelo e os avisos vigentes do INMET como o
+  INMET publica — com badge AO VIVO / DESATUALIZADO por tolerância e o "sem avisos
+  vigentes" que não é risco zero.
 
 Tudo em Python + GitHub Actions + Streamlit, com custo zero de infraestrutura, código
 aberto (MIT) e sem depender de chave de LLM.
