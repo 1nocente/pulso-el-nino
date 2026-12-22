@@ -69,26 +69,42 @@ def severidade_falha_coleta(fonte: str, tentativas_falhas: int) -> str:
 # --- Incidentes ambientais com histerese e deduplicação -------------------
 @dataclass
 class DetectorEpisodio:
-    """Detector genérico com histerese: abre com score >= entra, fecha com < sai.
+    """Detector genérico com histerese e direção configurável.
 
-    Mantém estado entre chamadas para deduplicar (um único episódio enquanto
-    a condição persiste) e gravar recuperação quando o score cai abaixo do
-    limiar de saída.
+    `menor_que=False` (padrão, métricas onde valores ALTOS indicam evento — ex.:
+    chuva extrema em percentil): abre com `score >= entra`, fecha com `score < sai`.
+
+    `menor_que=True` (métricas onde valores BAIXOS indicam evento — ex.: SPI,
+    anomalia de chuva, EAR): abre com `score <= entra` (limiar de entrada deve ser
+    o limiar de déficit, p.ex. -1.0) e fecha com `score > sai` (p.ex. -0.5).
+    Antes, o detector comparava sempre com `>=`, então um SPI positivo abria
+    "seca" espúria — com `menor_que=True` isso não acontece.
     """
     escopo: str
     tipo: str
     entra: float
     sai: float
+    menor_que: bool = False
     ativo: bool = False
     aberto_em: str | None = None
     pico: float = 0.0
     contador: int = 0
 
+    def _extremo(self, score: float) -> float:
+        """Valor que representa o pior momento do episódio (pico na direção do evento)."""
+        return min(self.pico, score) if self.menor_que else max(self.pico, score)
+
+    def _abre(self, score: float) -> bool:
+        return score <= self.entra if self.menor_que else score >= self.entra
+
+    def _fecha(self, score: float) -> bool:
+        return score > self.sai if self.menor_que else score < self.sai
+
     def atualizar(self, score: float | None, quando: str) -> dict | None:
         """Recebe um score no instante `quando`. Devolve evento se houve transição."""
         if score is None:
             return None
-        if not self.ativo and score >= self.entra:
+        if not self.ativo and self._abre(score):
             self.ativo = True
             self.aberto_em = quando
             self.pico = score
@@ -97,8 +113,8 @@ class DetectorEpisodio:
                     "quando": quando, "score": score,
                     "id": f"{self.tipo}:{self.escopo}:{self.aberto_em}"}
         if self.ativo:
-            self.pico = max(self.pico, score)
-            if score < self.sai:
+            self.pico = self._extremo(score)
+            if self._fecha(score):
                 evento = {"evento": "fechamento", "escopo": self.escopo, "tipo": self.tipo,
                           "quando": quando, "score": score, "pico": self.pico,
                           "id": f"{self.tipo}:{self.escopo}:{self.aberto_em}"}

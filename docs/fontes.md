@@ -31,7 +31,7 @@ cotas/termos; revalidar ao atualizar dependências.
 - Coletado: **1997-01 a 2026-11, 359 meses, 15 cidades (5.385 linhas)**, sem lacunas.
 - O servidor aplica **HTTP 429** com downloads rápidos → coletor pausa entre downloads e é incremental.
 - Atribuição obrigatória: "Climate Hazards Center, UCSB — CHIRPS v3.0 (CC BY 4.0)".
-- Série usada para o **SPI experimental** (Gamma por mês final, amostra ≥ 20 anos/mês),
+- Série usada para o **SPI Experimental** (Gamma por mês final, amostra ≥ 20 anos/mês),
   climatologia 1991–2020, anomalia mensal, correlação com defasagem (30 anos) e backtest
   do laboratório ML.
 - **Status do SPI:** experimental — não validado contra o produto do CHC; não é chamado

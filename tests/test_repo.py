@@ -53,7 +53,7 @@ def test_docs_nao_contradizem_status():
     assert "fase posterior" not in tudo
     assert "experimental" in md["metodologia.md"]
     assert "não validado" in md["metodologia.md"].lower() or "nao validado" in md["metodologia.md"].lower()
-    assert "1,1%" in md["metodologia.md"] or "1.1%" in md["metodologia.md"]
+    assert "0,5%" in md["metodologia.md"] or "0.5%" in md["metodologia.md"]
     assert "37" in md["operacao.md"]  # atraso do RONI SON/2026 desde a publicação esperada
 
 

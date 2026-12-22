@@ -40,7 +40,15 @@ período de referência e limitações declarados. **Associação não é causal
   para cada mês calendário do acumulado** (jan, fev, …), com amostra mínima de **20 anos
   por mês** e correção de Thom para zeros; meses com amostra insuficiente ficam NaN.
   Antes o ajuste era único para toda a série (misturava sazonalidade).
-- **Status:** **índice experimental de seca (SPI)** — ainda **não validado** contra o
+- **Climatologia por escala (corrigido):** a anomalia de 3, 6 e 12 meses é comparada com
+  a climatologia do **acumulado da mesma janela** naquele mês final (`climatologia_3m`,
+  `climatologia_6m`, `climatologia_12m`, calculadas sobre 1991–2020). Não se multiplica
+  a climatologia mensal para uma janela de 90 ou 180 dias — cada janela tem a sua base
+  temporal correspondente, e janelas sem histórico suficiente ficam vazias.
+- **Detecção de seca:** episódios usam histerese com direção de déficit (`menor_que=True`):
+  abre com SPI-3 **≤ −1,0** e fecha com SPI-3 **> −0,5**. Valor positivo nunca abre
+  episódio de seca (corrige a histerese espúria anterior).
+- **Status:** **SPI Experimental (índice experimental de seca)** — ainda **não validado** contra o
   produto do Climate Hazards Center; não é chamado de SPI oficial.
 
 ## 4. Correlação com defasagem (ENSO × Brasil)
@@ -94,15 +102,18 @@ heurísticas, não oficiais. Versão atual: `indice-v1`.
 - Regressão: MAE, RMSE, R² quando fizer sentido. Classificação: precisão, recall,
   F1, PR-AUC, matriz de confusão, calibração. Sem meta arbitrária de acurácia.
 - **Resultado negativo é resultado** e é publicado como experimento.
-- **Backtest corrigido (2026-12-22):** ElasticNet vs. baseline climatologia 1991–2020,
+- **Backtest corrigido (2026-12-22):** ElasticNet vs. baseline climatologia expansiva
+  (média do alvo só até a data de corte de cada fold),
   anomalia de chuva mensal (CHIRPS) em 15 cidades, teste nos últimos 25% (~88 meses),
   rolling-origin com re-treino anual. Correções desta rodada: (a) o RONI usado na origem
   t é o **último já publicado** até o fim do mês t (publicação esperada = fim do trimestre
   + 15 d → defasagem efetiva de ~2 meses sobre o rótulo), aplicado a treino e teste;
   (b) features padronizadas com `StandardScaler` ajustado **só no treino** de cada origem;
-  (c) baseline = anomalia 0 (= climatologia 1991–2020). Resultado: MAE médio baseline
-  51,61 mm → modelo 51,06 mm (**ganho de 1,1%**); 9/15 cidades venceram, 6 perderam;
-  R² ≈ 0. **Conclusão: experimento com ganho marginal — NÃO promovido a produto.**
+  (c) baseline = climatologia expansiva do treino (média do alvo só com dados até a
+  origem de cada fold, sem olhar o futuro). Resultado: MAE médio baseline 51,45 mm →
+  modelo 51,18 mm (**ganho de 0,5%**); 8/15 cidades venceram, 7 perderam;
+  R² ≈ 0 (negativo em 9 cidades). **Conclusão: experimento com ganho marginal —
+  NÃO promovido a produto.**
   Resultado negativo/marginal é publicado como resultado. Nada é "previsão oficial".
 
 ## 7. Limites gerais

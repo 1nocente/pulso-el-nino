@@ -23,7 +23,7 @@ Alguns aprendizados concretos:
 - O SPI que calculei é **experimental** (Gamma por mês do acumulado, amostra mínima de
   20 anos); ainda não validei contra o produto do CHC, então não chamo de SPI oficial.
 - No laboratório de ML, o ElasticNet com o RONI **realmente publicado** na origem
-  venceu a climatologia por só 1,1% em MAE (9 de 15 cidades, R² ≈ 0): virou experimento,
+  venceu a climatologia por só 0,5% em MAE (8 de 15 cidades, R² ≈ 0): virou experimento,
   não produto.
 - Saúde de fonte precisa de **quatro datas** (referência, fim do período, publicação
   esperada e última coleta) — senão o RONI de SON/2026 aparece "atrasado" sem estar.

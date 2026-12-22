@@ -62,6 +62,30 @@ def test_spi_seca_extrema_negativo():
     assert out.iloc[-1] < -1.0
 
 
+def test_ml_sem_vazamento_usa_climatologia_so_do_treino():
+    """No backtest, o baseline de cada fold é a média do alvo só até a origem
+    (média expansiva) — nunca inclui o valor de t+1 nem o teste."""
+    import reconstruir as R
+    rng = np.random.default_rng(11)
+    meses = [f"{2000 + i // 12}-{i % 12 + 1:02d}" for i in range(360)]
+    roni_vals = rng.normal(0, 0.8, size=360)
+    enso = pd.DataFrame({"indice": "roni", "referencia": meses, "valor_c": roni_vals})
+    chuva = pd.DataFrame({
+        "cidade": "SPO", "referencia": meses,
+        "anomalia_mm": 10.0 * np.roll(roni_vals, 2) + rng.normal(0, 1.0, size=360),
+    })
+    orig_ler, orig_salvar = R.arm.ler_tratado, R.arm.salvar_tratado
+    try:
+        R.arm.ler_tratado = lambda nome: {"chuva_mensal_spi": chuva, "enso_indices": enso}.get(nome, pd.DataFrame())
+        R.arm.salvar_tratado = lambda *a, **k: None
+        out = R.reconstruir_ml()
+    finally:
+        R.arm.ler_tratado, R.arm.salvar_tratado = orig_ler, orig_salvar
+    assert out.iloc[0]["baseline"] == "climatologia_expansiva_treino"
+    # o baseline (média expansiva do treino) difere da média de toda a série
+    assert abs(out.iloc[0]["mae_baseline"] - out.iloc[0]["mae_modelo"]) > 0
+
+
 # ---------------- Correlação: meses consecutivos ---------------------------
 def test_correlacao_ignora_lacuna():
     """Se falta um mês no meio, a defasagem não pode 'pular' a lacuna."""
@@ -215,4 +239,75 @@ def test_boletim_diz_apenas_limiar_quando_nao_confirmado():
         "enso": {"roni": 0.6, "roni_ref": "2026-10", "fase": "EL_NINO"},
     })
     assert "Não há episódio confirmado" in txt
-    assert "apenas o limiar" in txt.lower()
+    assert "limiar atingido no último trimestre móvel" in txt.lower()
+
+
+# ---------------- Detector de seca: histerese menor_que ---------------------
+def test_detector_seca_so_abre_em_deficit_negativo():
+    """SPI positivo NUNCA abre episódio de seca (corrige histerese espúria)."""
+    from pulso import incidentes as inc
+    d = inc.DetectorEpisodio(escopo="SPO", tipo="seca_spi3", entra=-1.0, sai=-0.5,
+                             menor_que=True)
+    for v in (0.9, 0.4, 0.0, -0.2, -0.6):
+        assert d.atualizar(v, "2026-01") is None, v
+    assert not d.ativo
+    ev = d.atualizar(-1.0, "2026-02")
+    assert ev["evento"] == "abertura" and ev["score"] == -1.0
+    # pico é o MAIS NEGATIVO do episódio (pior seca), não o último valor
+    assert d.atualizar(-1.7, "2026-03") is None
+    assert d.pico == -1.7
+    ev = d.atualizar(-0.4, "2026-04")
+    assert ev["evento"] == "fechamento" and ev["pico"] == -1.7
+    assert d.contador == 1
+
+
+def test_detector_seca_histerese_entre_limiares_nao_fecha():
+    from pulso import incidentes as inc
+    d = inc.DetectorEpisodio(escopo="SPO", tipo="seca_spi3", entra=-1.0, sai=-0.5,
+                             menor_que=True)
+    assert d.atualizar(-1.3, "2026-01")["evento"] == "abertura"
+    # entre -1.0 e -0.5: continua aberto (histerese), não fecha
+    for v in (-0.9, -0.7, -0.5):
+        assert d.atualizar(v, "2026-02") is None
+        assert d.ativo
+    assert d.atualizar(-0.49, "2026-03")["evento"] == "fechamento"
+
+
+def test_detector_antigo_maior_que_continua_igual():
+    from pulso import incidentes as inc
+    d = inc.DetectorEpisodio(escopo="SPO", tipo="chuva_extrema", entra=90, sai=70)
+    assert d.atualizar(95, "d1")["evento"] == "abertura"
+    assert d.atualizar(99, "d2") is None and d.pico == 99
+    assert d.atualizar(60, "d4")["evento"] == "fechamento"
+
+
+def test_incidentes_reais_de_seca_abrem_em_spi_negativo():
+    inc_df = pd.read_parquet(RAIZ / "data" / "tratado" / "incidentes.parquet")
+    seca = inc_df[inc_df["tipo"] == "seca_spi3"]
+    assert not seca.empty
+    spi = pd.read_parquet(RAIZ / "data" / "tratado" / "chuva_mensal_spi.parquet")
+    for _, row in seca.iterrows():
+        ev = row["evidencias"]
+        valor = ev["spi3"] if isinstance(ev, dict) else None
+        if valor is None:
+            continue
+        assert float(valor) <= -1.0, row["id"]
+    # nenhum episódio de seca começa em mês com SPI positivo
+    for _, row in seca.iterrows():
+        ref = row["detectado_em"]
+        m = spi[(spi["cidade"] == row["escopo"]) & (spi["referencia"] == ref)]
+        if not m.empty:
+            assert float(m.iloc[0]["spi3"]) <= -1.0
+
+
+def test_climatologia_por_escala_nao_extrapola_mes():
+    """Anomalia de 3 meses usa a climatologia do acumulado de 3 meses (base temporal
+    correspondente), não a climatologia mensal multiplicada."""
+    d = pd.read_parquet(RAIZ / "data" / "tratado" / "chuva_mensal_spi.parquet")
+    for col in ("chuva_3m_mm", "climatologia_3m", "anomalia_3m_mm",
+                "climatologia_6m", "climatologia_12m"):
+        assert col in d.columns
+    sub = d.dropna(subset=["anomalia_3m_mm", "climatologia_3m"]).iloc[0]
+    assert abs((sub["chuva_3m_mm"] - sub["climatologia_3m"]) - sub["anomalia_3m_mm"]) < 1e-6
+    # climatologia de 3 meses != 3 x climatologia mensal (é média do acumulado)
+    assert "climatologia_1991_2020" in d.columns

@@ -42,7 +42,8 @@ def gerar_boletim(contexto: dict) -> str:
         else:
             linhas.append(
                 "- **Não há episódio confirmado** pela regra de 5 sobreposições consecutivas; "
-                "a fase acima é apenas o limiar atingido no último RONI."
+                "a fase acima é limiar atingido no último trimestre móvel (RONI), "
+                "não um episódio confirmado."
             )
         if enso.get("oni") is not None:
             linhas.append(f"- ONI (comparação histórica): {_fmt(enso.get('oni'))} °C (referência {enso.get('oni_ref', 'n/d')}).")

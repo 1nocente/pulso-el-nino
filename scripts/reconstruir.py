@@ -349,10 +349,23 @@ def reconstruir_spi_e_climatologia() -> pd.DataFrame:
         g = g.merge(clim, on="mes", how="left")
         g["anomalia_mm"] = g["chuva_mensal_mm"] - g["climatologia_1991_2020"]
         g["anomalia_pct"] = 100.0 * g["anomalia_mm"] / g["climatologia_1991_2020"].replace(0, pd.NA)
+        # Climatologia e anomalia do ACUMULADO na própria escala (3/6/12 meses):
+        # nunca se extrapola a climatologia mensal para uma janela de 3/6/12 meses.
+        # Para cada escala, o acumulado de cada mês final é comparado com a média
+        # histórica do MESMO acumulado naquele mês (1991-2020), que é a base temporal
+        # correspondente à janela.
+        for escala in (3, 6, 12):
+            acum = g["chuva_mensal_mm"].astype(float).rolling(escala, min_periods=escala).sum()
+            g[f"chuva_{escala}m_mm"] = acum
+            clim_esc = (acum[g["ano"].between(1991, 2020)]
+                        .groupby(g["mes"][g["ano"].between(1991, 2020)]).mean())
+            g[f"climatologia_{escala}m"] = g["mes"].map(clim_esc)
+            g[f"anomalia_{escala}m_mm"] = g[f"chuva_{escala}m_mm"] - g[f"climatologia_{escala}m"]
+            g[f"spi{escala}_nome"] = "SPI Experimental"
         partes.append(g)
     out = pd.concat(partes, ignore_index=True)
     out["fonte"] = "chirps_v3"
-    out["spi_validacao"] = "experimental: Gamma por mês final; não validado contra o CHC"
+    out["spi_validacao"] = "SPI Experimental: Gamma por mês final do acumulado; não validado contra o CHC"
     arm.salvar_tratado("chuva_mensal_spi", out, chave=["cidade", "referencia"])
     return out
 
@@ -387,8 +400,9 @@ def reconstruir_ml() -> pd.DataFrame:
     defasagem efetiva de 2 meses sobre o rótulo (lag efetivo ≥ 2), e é aplicado
     a todas as origens — inclusive ao treino.
     Padronização: StandardScaler ajustado SOMENTE no treino de cada origem.
-    Baseline: previsão de anomalia 0 (= climatologia 1991–2020), que é o baseline
-    de "não usar ENSO". Métrica: MAE e R² no teste (últimos 25% cronológicos).
+    Baseline: climatologia estimada **só com o treino disponível em cada origem**
+    (média expansiva do alvo até a data de corte do fold) — sem olhar o futuro.
+    Métrica: MAE e R² no teste (últimos 25% cronológicos).
     """
     import numpy as np
     from sklearn.linear_model import ElasticNet
@@ -429,7 +443,10 @@ def reconstruir_ml() -> pd.DataFrame:
         corte = int(n * 0.75)
         treino = g.iloc[:corte]
         teste = g.iloc[corte:]
-        pred_base = np.zeros(len(teste))
+        # Baseline climatológico de cada fold: média do alvo SÓ no treino disponível
+        # até a origem (média expansiva, nunca olha o futuro). Sem vazamento.
+        alvo_treino = g["alvo"].to_numpy(dtype=float)
+        pred_base = np.array([alvo_treino[:corte + i].mean() for i in range(len(teste))])
         modelo = ElasticNet(alpha=0.5, l1_ratio=0.2, max_iter=5000)
         scaler = StandardScaler()
         pred_mod = []
@@ -449,7 +466,7 @@ def reconstruir_ml() -> pd.DataFrame:
         r2_mod = float(r2_score(y, pred_mod))
         venceu = mae_mod < mae_base
         linhas.append({
-            "cidade": cidade, "modelo": "elasticnet_roni_disponivel", "baseline": "climatologia_1991_2020",
+            "cidade": cidade, "modelo": "elasticnet_roni_disponivel", "baseline": "climatologia_expansiva_treino",
             "n_treino": len(treino), "n_teste": len(teste),
             "mae_baseline": round(mae_base, 2), "mae_modelo": round(mae_mod, 2),
             "r2_baseline": round(r2_base, 3), "r2_modelo": round(r2_mod, 3),
@@ -462,7 +479,7 @@ def reconstruir_ml() -> pd.DataFrame:
         return out
     arm.salvar_tratado("modelos_metricas", out, chave=["cidade", "modelo"])
     resumo_ml = pd.DataFrame([{
-        "modelo": "elasticnet_roni_disponivel", "baseline": "climatologia_1991_2020",
+        "modelo": "elasticnet_roni_disponivel", "baseline": "climatologia_expansiva_treino",
         "cidades": len(out), "venceram": int(out["venceu_baseline"].sum()),
         "mae_medio_baseline": round(out["mae_baseline"].mean(), 2),
         "mae_medio_modelo": round(out["mae_modelo"].mean(), 2),
@@ -505,7 +522,8 @@ def reconstruir_incidentes_ambientais() -> pd.DataFrame:
     linhas = []
     for cidade, g in spi.groupby("cidade"):
         g = g.sort_values("referencia").dropna(subset=["spi3"])
-        det = inc.DetectorEpisodio(escopo=cidade, tipo="seca_spi3", entra=-1.0, sai=-0.5)
+        det = inc.DetectorEpisodio(escopo=cidade, tipo="seca_spi3", entra=-1.0, sai=-0.5,
+                                   menor_que=True)
         for _, r in g.iterrows():
             ev = det.atualizar(float(r["spi3"]), str(r["referencia"]))
             if ev and ev["evento"] == "abertura":

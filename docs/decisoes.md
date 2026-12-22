@@ -11,7 +11,7 @@ anteriores, **este documento (e o blueprint v2.0) vence**.
 | Hospedagem | **Streamlit Community Cloud** | Gratuito para app público; documentar hibernação |
 | Coleta | **GitHub Actions agendado** | Gratuito em repo público; cron não é SLA e pode atrasar |
 | Clima Brasil MVP | **Open-Meteo** (previsão + arquivo ERA5) em 15 cidades-sentinela | Sem chave, uso não comercial; é modelo/reanálise, rotulado como tal |
-| Chuva histórica longa | **CHIRPS v3.0 conectado** (só agregado por cidade; raster nunca vai ao repo) | 30 anos, 15 cidades, 359 meses; SPI experimental e correlação |
+| Chuva histórica longa | **CHIRPS v3.0 conectado** (só agregado por cidade; raster nunca vai ao repo) | 30 anos, 15 cidades, 359 meses; SPI Experimental e correlação |
 | Estações reais | **INMET** condicional | Dado bruto com falhas e acesso a verificar; não bloquear o MVP |
 | Satélite chuva | **NASA GPM IMERG** opcional | Cadastro/latência a verificar; secundário |
 | Energia | **ONS** (EAR/ENA por subsistema) no MVP | Aberto, diário, direto ao ponto; EAR/ENA não medem apagão |

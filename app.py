@@ -93,8 +93,8 @@ def texto_fase(f) -> str:
         ep = f["episodio"]
         return (f"EPISÓDIO CONFIRMADO de {ep['fase']} (5 sobreposições consecutivas: "
                 f"{ep['inicio']} → {ep['fim']}, pico {float(ep['pico']):+.2f} °C)")
-    return ("APENAS LIMIAR ATINGIDO no último RONI — não há episódio confirmado "
-            "pela regra de 5 sobreposições consecutivas")
+    return ("APENAS LIMIAR ATINGIDO no último trimestre móvel (RONI) — não há episódio "
+            "confirmado pela regra de 5 sobreposições consecutivas")
 
 
 # --------------------------------------------------------------------------
@@ -323,7 +323,7 @@ elif pagina == "Inteligência ambiental":
     fig2.update_layout(template="plotly_dark", height=460)
     st.plotly_chart(fig2, width="stretch")
     st.caption("Janela curta (~40 dias): percentis e diferenças são vs. a média da janela — NÃO são "
-               "climatologia histórica. Para seca histórica use o SPI experimental (CHIRPS, 30 anos) "
+               "climatologia histórica. Para seca histórica use o SPI Experimental (CHIRPS, 30 anos) "
                "no Laboratório ML.")
     st.subheader("Índice experimental por setor")
     idx = tabela("indice_setor_dia")
@@ -486,7 +486,7 @@ elif pagina == "Laboratório ML":
         st.dataframe(met[["cidade", "n_treino", "n_teste", "mae_baseline", "mae_modelo",
                           "r2_baseline", "r2_modelo", "venceu_baseline", "status"]],
                      width="stretch", hide_index=True)
-        st.caption("Ganho marginal (~1% de MAE) e R² perto de zero: o modelo é **experimento**, NÃO "
+        st.caption("Ganho marginal (~0,5% de MAE) e R² perto de zero: o modelo é **experimento**, NÃO "
                    "promovido a produto. Só viraria produto se vencesse o baseline com margem clara. "
                    "Resultado negativo é publicado como resultado. Sem vazamento de futuro: previsão de "
                    "t+1 usa apenas o RONI já publicado no fim do mês t.")
@@ -504,7 +504,7 @@ elif pagina == "Laboratório ML":
         fig.add_hline(y=0, line_color="#868e96")
         fig.add_hline(y=-1, line_dash="dash", line_color="#d9480f")
         fig.update_layout(template="plotly_dark", height=380,
-                          title="SPI experimental — seca meteorológica (Gamma por mês final, Normal(0,1))")
+                          title="SPI Experimental — seca meteorológica (Gamma por mês final, Normal(0,1))")
         st.plotly_chart(fig, width="stretch")
         u = dspi.iloc[-1]
         st.caption(f"Último mês {u['referencia']}: chuva {u['chuva_mensal_mm']:.1f} mm · "
@@ -515,6 +515,9 @@ elif pagina == "Laboratório ML":
         st.dataframe(dspi.tail(12)[["referencia", "chuva_mensal_mm", "climatologia_1991_2020",
                                      "anomalia_mm", "spi3", "spi6", "spi12"]].round(1),
                      width="stretch", hide_index=True)
+        st.caption("Climatologia por escala: a anomalia de 3/6/12 meses usa a climatologia do "
+                   "ACUMULADO do mesmo mês final (colunas climatologia_3m/6m/12m), nunca a mensal "
+                   "multiplicada. Janelas sem base histórica suficiente ficam vazias.")
 
 # --------------------------------------------------------------------------
 # 9. Metodologia e fontes
@@ -532,7 +535,7 @@ método e estado de saúde da coleta.
 | Open-Meteo | chuva/temperatura (15 cidades) | reanálise ERA5 + modelo | CC BY 4.0 |
 | ONS Dados Abertos | EAR/ENA por subsistema | observação operacional | CC-BY |
 | INPE Queimadas | focos de calor (só dias completos) | satélite (pixel quente) | atribuição INPE |
-| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI experimental) | satélite + estações | CC BY 4.0 |
+| CHIRPS v3.0 (UCSB) | chuva mensal longa (SPI Experimental) | satélite + estações | CC BY 4.0 |
 
 ### Métodos
 - **Classificação ENSO:** limiar ±0,5 °C por 5 sobreposições consecutivas (regra NOAA).
@@ -542,12 +545,12 @@ método e estado de saúde da coleta.
 - **SPI-3/6/12 (experimental):** CHIRPS v3.0 (1997–2026), Gamma de 2 parâmetros ajustada
   SEPARADAMENTE por mês final do acumulado, amostra mínima de 20 anos por mês, correção de
   Thom para zeros. **Não validado contra o produto do CHC** → tratado como índice
-  experimental de seca, não oficial.
+  SPI Experimental, não oficial.
 - **Correlação com defasagem:** Pearson com remoção da média mensal, só em meses
   consecutivos; exploração, não causalidade.
 - **ML:** backtest rolling-origin; RONI usado = último já publicado na data de origem
   (defasagem real de publicação), features padronizadas no treino, baseline = climatologia
-  1991–2020. Resultado atual: ganho marginal (~1% MAE) → experimento, não promovido.
+  1991–2020. Resultado atual: ganho marginal (~0,5% MAE) → experimento, não promovido.
 - **Índice experimental:** média ponderada de componentes normalizados 0–100, cobertura ≥ 80%
   e essenciais presentes; senão "dados insuficientes". Faixas heurísticas, não oficiais.
 
