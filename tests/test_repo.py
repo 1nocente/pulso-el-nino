@@ -23,7 +23,7 @@ def test_jobs_de_coleta_usam_branch_padrao_e_requirements_separados():
     for nome in ("coleta-brasil.yml", "coleta-pacifico.yml", "boletim.yml", "coleta-chuva-longa.yml"):
         s = _wf(nome)
         assert "ref: main" in s, nome
-        assert "requirements-app.txt" in s and "requirements-coleta.txt" in s, nome
+        assert "requirements.txt" in s and "requirements-coleta.txt" in s, nome
 
 
 def test_workflow_de_testes_prova_coleta_dry_run():
@@ -33,16 +33,17 @@ def test_workflow_de_testes_prova_coleta_dry_run():
 
 
 def test_requirements_separados_existem_e_fixam_versao():
-    app = (RAIZ / "requirements-app.txt").read_text(encoding="utf-8")
+    app = (RAIZ / "requirements.txt").read_text(encoding="utf-8")
     col = (RAIZ / "requirements-coleta.txt").read_text(encoding="utf-8")
     dev = (RAIZ / "requirements-dev.txt").read_text(encoding="utf-8")
     assert "streamlit==" in app and "rasterio" not in app
     assert "rasterio==" in col and "streamlit" not in col
     assert "pytest==" in dev
+    assert "-r requirements.txt" in dev and "-r requirements-coleta.txt" in dev
     for txt in (app, col, dev):
         for ln in txt.splitlines():
             ln = ln.strip()
-            if ln and not ln.startswith("#"):
+            if ln and not ln.startswith("#") and not ln.startswith("-r "):
                 assert re.match(r"^[A-Za-z0-9_.-]+==", ln), ln
 
 

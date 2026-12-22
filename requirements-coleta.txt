@@ -1,4 +1,4 @@
-# Coleta e reconstrução (GitHub Actions / scripts)
+# Pipelines de coleta e reconstrução (GitHub Actions / scripts)
 pandas==3.1.2
 numpy==2.5.5
 pyarrow==26.0.1

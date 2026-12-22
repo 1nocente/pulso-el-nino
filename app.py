@@ -31,6 +31,20 @@ st.set_page_config(page_title="Pulso El Niño", page_icon="🌊", layout="wide")
 COR_FASE = {"EL_NINO": "#d9480f", "LA_NINA": "#1c7ed6", "NEUTRO": "#868e96", "DESCONHECIDO": "#495057"}
 COR_ESTADO = {"SAUDAVEL": "#2f9e44", "ATRASADO": "#f08c00", "DEGRADADO": "#e03131",
               "INDISPONIVEL": "#c92a2a", "DESCONHECIDO": "#868e96"}
+# Paleta única de risco (mesma em todas as páginas e na barra lateral):
+# BAIXO (verde), MODERADO (âmbar), ELEVADO (laranja), MUITO ELEVADO (vermelho),
+# DADOS_INSUFICIENTES (cinza). Usada em badges, tabelas e legenda.
+COR_RISCO = {"BAIXO": "#2f9e44", "MODERADO": "#f08c00", "ELEVADO": "#e8590c",
+             "MUITO ELEVADO": "#c92a2a", "MUITO_ELEVADO": "#c92a2a",
+             "DADOS_INSUFICIENTES": "#868e96", "DADOS INSUFICIENTES": "#868e96"}
+
+
+def cor_risco(nivel: str) -> str:
+    return COR_RISCO.get(str(nivel).upper(), "#495057")
+
+
+def badge_risco(nivel: str) -> str:
+    return badge(str(nivel).replace("_", " "), cor_risco(nivel))
 
 CSS = """
 <style>
@@ -112,6 +126,12 @@ st.sidebar.caption("Versão dos dados carregados (UTC):")
 for nome, meta in list(versao.items())[:6]:
     st.sidebar.caption(f"• {nome}: {meta['atualizado_em_utc']}")
 st.sidebar.caption(f"Total de tabelas tratadas: {len(versao)}")
+st.sidebar.markdown("---")
+st.sidebar.caption("Legenda de risco (mesma em todas as páginas):")
+st.sidebar.markdown(
+    " ".join(badge_risco(n) for n in ("BAIXO", "MODERADO", "ELEVADO", "MUITO_ELEVADO",
+                                      "DADOS_INSUFICIENTES")),
+    unsafe_allow_html=True)
 
 aviso()
 
@@ -332,8 +352,13 @@ elif pagina == "Inteligência ambiental":
     else:
         setor = st.selectbox("Setor", sorted(idx["setor"].unique().tolist()))
         d = idx[idx["setor"] == setor].sort_values("score", ascending=False)
-        st.dataframe(d[["escopo", "data", "score", "nivel", "cobertura", "versao_metodologia"]],
+        vis = d[["escopo", "data", "score", "nivel", "cobertura", "versao_metodologia"]].copy()
+        st.dataframe(vis.style.map(lambda v: f"color:{cor_risco(v)};font-weight:600",
+                                   subset=["nivel"]),
                      width="stretch", hide_index=True)
+        st.markdown(" ".join(badge_risco(n) for n in
+                             ("BAIXO", "MODERADO", "ELEVADO", "MUITO_ELEVADO",
+                              "DADOS_INSUFICIENTES")), unsafe_allow_html=True)
         st.caption("Faixas heurísticas (0–25 BAIXO, 25–50 MODERADO, 50–75 ELEVADO, 75–100 MUITO ELEVADO). "
                    "Não é probabilidade de enchente, incêndio ou apagão. Só é calculado com cobertura ≥ 80% "
                    "e componentes essenciais presentes; senão 'dados insuficientes'.")

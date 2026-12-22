@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt rasterio
+      - run: pip install -r requirements.txt -r requirements-coleta.txt -r requirements-dev.txt rasterio
       - name: Coletar CHIRPS (incremental)
         run: python scripts/coletar.py chirps --anos-chirps 30
       - name: Reconstruir (SPI, correlação longa, ML)

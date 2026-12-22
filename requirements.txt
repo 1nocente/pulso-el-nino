@@ -1,5 +1,8 @@
-# Meta-arquivo (compatibilidade): instala app + coleta + dev.
-# O Streamlit Community Cloud deve usar requirements-app.txt como arquivo principal.
--r requirements-app.txt
--r requirements-coleta.txt
--r requirements-dev.txt
+# App Streamlit (requirements principal do Streamlit Community Cloud)
+pandas==3.1.2
+numpy==2.5.5
+pyarrow==26.0.1
+scipy==1.18.1
+statsmodels==0.15.0
+streamlit==1.68.0
+plotly==7.2.0

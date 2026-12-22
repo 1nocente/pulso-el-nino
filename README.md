@@ -88,10 +88,18 @@ viabilidade documentada — não bloqueiam o MVP.
   cobertura ≥ 80% e essenciais presentes; senão "dados insuficientes".
 - **Correlação com defasagem:** Pearson com remoção da média mensal; exploração, não causalidade.
 
+## O que fica no repositório
+
+Só tabelas **processadas em Parquet** (`data/tratado/`) e snapshots brutos pequenos.
+**Rasters brutos do CHIRPS nunca são versionados**: o pipeline baixa o TIF mensal,
+agrega por cidade e descarta o raster — no repo fica apenas o agregado
+(`chuva_mensal_chirps.parquet`, ~50 KB para 30 anos). Retenção e crescimento estimado
+em `docs/operacao.md`.
+
 ## Instalação e reprodutibilidade
 
 ```bash
-pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
+pip install -r requirements.txt -r requirements-coleta.txt -r requirements-dev.txt
 python scripts/coletar.py todas      # coleta real → data/bruto + data/tratado
 python scripts/reconstruir.py        # derivados + saúde + índice + boletim
 python -m pytest -q                  # testes offline (fixtures reais e malformadas)

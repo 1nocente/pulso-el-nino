@@ -19,7 +19,7 @@ Falhas e frescor ─────────────────────
 ## Comandos
 
 ```bash
-pip install -r requirements-app.txt -r requirements-coleta.txt -r requirements-dev.txt
+pip install -r requirements.txt -r requirements-coleta.txt -r requirements-dev.txt
 python scripts/coletar.py todas          # coleta todas as fontes (snapshot + tratado + execução)
 python scripts/coletar.py noaa            # só NOAA (RONI/ONI/semanal)
 python scripts/coletar.py open_meteo --sem-historico   # só previsão (economiza chamadas)
@@ -87,6 +87,17 @@ Fonte mensal atrasada 1 dia é `INFO`, nunca `CRITICA`.
   tabela tratada mantém a versão mais recente por chave (revisão preservada no bruto).
 - Não apagar evidências automaticamente.
 
+## Branch padrão e dependências
+
+- Branch padrão: **main** (existe `master` alinhada no mesmo commit por compatibilidade).
+  Todos os workflows rodam em `main` e `master`; os jobs de coleta fazem `ref: main`.
+- Dependências separadas:
+  - `requirements.txt` — app Streamlit (é o arquivo que o Streamlit Community Cloud lê);
+  - `requirements-coleta.txt` — pipelines (inclui scikit-learn, requests, rasterio);
+  - `requirements-dev.txt` — testes (inclui `-r requirements.txt` e `-r requirements-coleta.txt`).
+- Instalação limpa validada em **Python 3.12.10** (venv novo, pacotes reais do PyPI:
+  streamlit 1.68.0, scikit-learn 1.10.0, rasterio 1.5.2) e em Python 3.13 local.
+
 ## Retenção (crescimento controlado do repositório)
 
 Implementada em `src/pulso/armazenamento.py::aplicar_retencao` (rodada a cada
@@ -104,6 +115,20 @@ Implementada em `src/pulso/armazenamento.py::aplicar_retencao` (rodada a cada
 **Crescimento estimado por ano:** snapshots INPE em regime estável (~24 MB), NOAA/ONS
 (~1 MB), manifesto (~2 MB), tratados (~1 MB) → **≈ 25–30 MB/ano** em regime, muito abaixo
 do limite interno de 500 MB de dados / 1 GB de repositório.
+
+## O que o repositório guarda (e o que não guarda)
+
+- **Versionado:** apenas tabelas **processadas em Parquet** (`data/tratado/*.parquet`), o
+  boletim em Markdown e os **snapshots brutos pequenos** (NOAA ASCII, ONS CSV, INPE CSV
+  recente, JSON de previsão).
+- **Rasters brutos do CHIRPS nunca são versionados:** o pipeline baixa o TIF mensal
+  (1720×1900, ~1,5 MB), agrega por cidade (pixel + vizinhança 3×3) e **descarta o
+  raster**; no repositório fica só `chuva_mensal_chirps.parquet` (~50 KB para 30 anos).
+  Assim o Git não é inflado e a licença CC BY 4.0 é respeitada com atribuição.
+- **Nada de `__pycache__`, `.pytest_cache`, `.env` ou CSVs órfãos:** estão no `.gitignore`
+  e são removidos antes de cada commit (teste `test_sem_cache_versionado`).
+- O tamanho em regime é **≈ 25–30 MB/ano** (ver tabela de retenção acima), dentro do
+  limite interno de 500 MB de dados / 1 GB de repositório.
 
 ## Limites internos e custo zero
 
