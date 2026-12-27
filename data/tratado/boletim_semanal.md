@@ -37,13 +37,13 @@ Referência do boletim: **2026-12-27** (UTC).
 - Fonte: ONS Dados Abertos (CC-BY). EAR/ENA não medem apagão.
 
 ## 4. Saúde das coletas (NOC)
-- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T00:47:51Z (atraso 42.65 d).
-- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T00:47:51Z (atraso 42.65 d).
-- noaa_semanal: ATRASADO — referência 2026-12-16, fim do período 2026-12-16, publicação esperada 2026-12-20, última coleta 2026-12-27T00:47:51Z (atraso 7.65 d).
-- open_meteo: SAUDAVEL — referência 2026-12-22, fim do período 2026-12-22, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:28Z (atraso 0.65 d).
-- ons: SAUDAVEL — referência 2026-12-26, fim do período 2026-12-26, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:30Z (atraso 0.65 d).
-- inpe_queimadas: SAUDAVEL — referência 2026-12-26, fim do período 2026-12-26, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:32Z (atraso 0.65 d).
-- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -7.35 d).
+- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T16:08:45Z (atraso 42.67 d).
+- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T16:08:45Z (atraso 42.67 d).
+- noaa_semanal: ATRASADO — referência 2026-12-16, fim do período 2026-12-16, publicação esperada 2026-12-20, última coleta 2026-12-27T16:08:45Z (atraso 7.67 d).
+- open_meteo: SAUDAVEL — referência 2026-12-22, fim do período 2026-12-22, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:28Z (atraso 0.67 d).
+- ons: SAUDAVEL — referência 2026-12-26, fim do período 2026-12-26, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:30Z (atraso 0.67 d).
+- inpe_queimadas: SAUDAVEL — referência 2026-12-26, fim do período 2026-12-26, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:32Z (atraso 0.67 d).
+- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -7.33 d).
 
 ## 5. Incidentes
 - Nenhum incidente aberto no período.
