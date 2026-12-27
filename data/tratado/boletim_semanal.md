@@ -12,38 +12,38 @@ Referência do boletim: **2026-12-27** (UTC).
 - Fonte: NOAA/CPC (RONI, ONI, semanal). Índice mensal não é métrica ao vivo.
 
 ## 2. Brasil (cidades-sentinela)
-- Belém: chuva 30d 110.7 mm (anomalia -0.9 mm), temp. máxima 35.0 °C (anomalia 1.5 °C).
-- Belo Horizonte: chuva 30d 212.2 mm (anomalia -4.9 mm), temp. máxima 31.8 °C (anomalia 2.6 °C).
-- Brasília: chuva 30d 139.3 mm (anomalia -4.5 mm), temp. máxima 29.2 °C (anomalia 0.7 °C).
-- Cuiabá: chuva 30d 144.9 mm (anomalia -2.8 mm), temp. máxima 37.7 °C (anomalia 3.3 °C).
-- Campo Grande: chuva 30d 334.3 mm (anomalia -9.6 mm), temp. máxima 33.2 °C (anomalia 4.0 °C).
-- Curitiba: chuva 30d 214.2 mm (anomalia -4.0 mm), temp. máxima 30.4 °C (anomalia 5.5 °C).
-- Florianópolis: chuva 30d 141.0 mm (anomalia -3.5 mm), temp. máxima 31.7 °C (anomalia 4.2 °C).
-- Fortaleza: chuva 30d 21.7 mm (anomalia -0.4 mm), temp. máxima 31.9 °C (anomalia 0.1 °C).
-- Manaus: chuva 30d 302.5 mm (anomalia -0.9 mm), temp. máxima 32.1 °C (anomalia 1.6 °C).
-- Porto Alegre: chuva 30d 184.9 mm (anomalia -6.3 mm), temp. máxima 33.9 °C (anomalia 4.8 °C).
-- Porto Velho: chuva 30d 378.9 mm (anomalia 1.9 mm), temp. máxima 31.2 °C (anomalia 0.2 °C).
-- Recife: chuva 30d 65.7 mm (anomalia -2.6 mm), temp. máxima 30.9 °C (anomalia 0.5 °C).
-- Rio de Janeiro: chuva 30d 198.2 mm (anomalia -3.9 mm), temp. máxima 31.0 °C (anomalia 1.9 °C).
-- São Paulo: chuva 30d 279.6 mm (anomalia -6.5 mm), temp. máxima 32.2 °C (anomalia 4.9 °C).
-- Salvador: chuva 30d 29.4 mm (anomalia 1.1 mm), temp. máxima 28.6 °C (anomalia -2.6 °C).
+- Belém: chuva 30d 109.1 mm (anomalia -2.6 mm), temp. máxima 35.1 °C (anomalia 1.6 °C).
+- Belo Horizonte: chuva 30d 200.5 mm (anomalia -4.8 mm), temp. máxima 33.4 °C (anomalia 4.0 °C).
+- Brasília: chuva 30d 136.2 mm (anomalia -4.4 mm), temp. máxima 30.0 °C (anomalia 1.5 °C).
+- Cuiabá: chuva 30d 142.5 mm (anomalia -3.8 mm), temp. máxima 37.0 °C (anomalia 2.5 °C).
+- Campo Grande: chuva 30d 336.5 mm (anomalia -5.5 mm), temp. máxima 33.2 °C (anomalia 3.8 °C).
+- Curitiba: chuva 30d 209.3 mm (anomalia 0.1 mm), temp. máxima 29.7 °C (anomalia 4.5 °C).
+- Florianópolis: chuva 30d 110.7 mm (anomalia -3.0 mm), temp. máxima 32.3 °C (anomalia 4.6 °C).
+- Fortaleza: chuva 30d 22.5 mm (anomalia 0.2 mm), temp. máxima 31.8 °C (anomalia 0.0 °C).
+- Manaus: chuva 30d 303.9 mm (anomalia -9.2 mm), temp. máxima 29.9 °C (anomalia -0.6 °C).
+- Porto Alegre: chuva 30d 187.7 mm (anomalia 9.6 mm), temp. máxima 30.0 °C (anomalia 0.9 °C).
+- Porto Velho: chuva 30d 392.9 mm (anomalia 2.5 mm), temp. máxima 32.6 °C (anomalia 1.5 °C).
+- Recife: chuva 30d 65.5 mm (anomalia -2.1 mm), temp. máxima 30.9 °C (anomalia 0.5 °C).
+- Rio de Janeiro: chuva 30d 198.2 mm (anomalia -3.8 mm), temp. máxima 33.0 °C (anomalia 3.8 °C).
+- São Paulo: chuva 30d 274.4 mm (anomalia -4.2 mm), temp. máxima 33.8 °C (anomalia 6.2 °C).
+- Salvador: chuva 30d 29.1 mm (anomalia -0.9 mm), temp. máxima 31.5 °C (anomalia 0.3 °C).
 - Fonte: Open-Meteo (reanálise ERA5 para histórico; modelo para previsão). Não é estação oficial.
 
 ## 3. Energia (ONS — EAR/ENA por subsistema)
-- N: EAR 41.8% (6517.0 MWmês), ENA 49.7% da MLT.
-- NE: EAR 58.5% (30172.0 MWmês), ENA 42.8% da MLT.
-- S: EAR 86.8% (17275.0 MWmês), ENA 169.6% da MLT.
-- SE: EAR 61.3% (122795.0 MWmês), ENA 130.5% da MLT.
+- N: EAR 41.6% (6494.0 MWmês), ENA 49.2% da MLT.
+- NE: EAR 58.1% (29984.0 MWmês), ENA 44.2% da MLT.
+- S: EAR 86.8% (17282.0 MWmês), ENA 156.5% da MLT.
+- SE: EAR 61.3% (122795.0 MWmês), ENA 119.7% da MLT.
 - Fonte: ONS Dados Abertos (CC-BY). EAR/ENA não medem apagão.
 
 ## 4. Saúde das coletas (NOC)
-- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T00:47:51Z (atraso 42.03 d).
-- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T00:47:51Z (atraso 42.03 d).
-- noaa_semanal: ATRASADO — referência 2026-12-16, fim do período 2026-12-16, publicação esperada 2026-12-20, última coleta 2026-12-27T00:47:51Z (atraso 7.03 d).
-- open_meteo: SAUDAVEL — referência 2026-12-21, fim do período 2026-12-21, publicação esperada 2026-12-26, última coleta 2026-12-26T15:11:41Z (atraso 1.03 d).
-- ons: SAUDAVEL — referência 2026-12-25, fim do período 2026-12-25, publicação esperada 2026-12-26, última coleta 2026-12-26T15:15:59Z (atraso 1.03 d).
-- inpe_queimadas: SAUDAVEL — referência 2026-12-25, fim do período 2026-12-25, publicação esperada 2026-12-26, última coleta 2026-12-26T15:16:01Z (atraso 1.03 d).
-- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -7.97 d).
+- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T00:47:51Z (atraso 42.65 d).
+- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-27T00:47:51Z (atraso 42.65 d).
+- noaa_semanal: ATRASADO — referência 2026-12-16, fim do período 2026-12-16, publicação esperada 2026-12-20, última coleta 2026-12-27T00:47:51Z (atraso 7.65 d).
+- open_meteo: SAUDAVEL — referência 2026-12-22, fim do período 2026-12-22, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:28Z (atraso 0.65 d).
+- ons: SAUDAVEL — referência 2026-12-26, fim do período 2026-12-26, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:30Z (atraso 0.65 d).
+- inpe_queimadas: SAUDAVEL — referência 2026-12-26, fim do período 2026-12-26, publicação esperada 2026-12-27, última coleta 2026-12-27T15:39:32Z (atraso 0.65 d).
+- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -7.35 d).
 
 ## 5. Incidentes
 - Nenhum incidente aberto no período.
