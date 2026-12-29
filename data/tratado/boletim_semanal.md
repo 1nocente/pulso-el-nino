@@ -2,7 +2,7 @@
 
 > Projeto experimental de portfólio. Não é alerta oficial e não substitui os órgãos competentes.
 
-Referência do boletim: **2026-12-28** (UTC).
+Referência do boletim: **2026-12-29** (UTC).
 
 ## 1. Estado do ENSO (Pacífico)
 - RONI vigente: **+2.15 °C** (referência 2026-10) — fase classificada: **EL_NINO**.
@@ -37,13 +37,13 @@ Referência do boletim: **2026-12-28** (UTC).
 - Fonte: ONS Dados Abertos (CC-BY). EAR/ENA não medem apagão.
 
 ## 4. Saúde das coletas (NOC)
-- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-28T19:59:47Z (atraso 43.91 d).
-- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-28T19:59:47Z (atraso 43.91 d).
-- noaa_semanal: SAUDAVEL — referência 2026-12-23, fim do período 2026-12-23, publicação esperada 2026-12-27, última coleta 2026-12-28T19:59:47Z (atraso 1.91 d).
-- open_meteo: SAUDAVEL — referência 2026-12-23, fim do período 2026-12-23, publicação esperada 2026-12-28, última coleta 2026-12-28T19:23:43Z (atraso 0.91 d).
-- ons: SAUDAVEL — referência 2026-12-27, fim do período 2026-12-27, publicação esperada 2026-12-28, última coleta 2026-12-28T19:25:54Z (atraso 0.91 d).
-- inpe_queimadas: SAUDAVEL — referência 2026-12-27, fim do período 2026-12-27, publicação esperada 2026-12-28, última coleta 2026-12-28T19:25:55Z (atraso 0.91 d).
-- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -6.09 d).
+- noaa_roni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-29T03:42:33Z (atraso 44.15 d).
+- noaa_oni: SAUDAVEL — referência 2026-10, fim do período 2026-10-31, publicação esperada 2026-11-15, última coleta 2026-12-29T03:42:33Z (atraso 44.15 d).
+- noaa_semanal: SAUDAVEL — referência 2026-12-23, fim do período 2026-12-23, publicação esperada 2026-12-27, última coleta 2026-12-29T03:42:33Z (atraso 2.15 d).
+- open_meteo: SAUDAVEL — referência 2026-12-23, fim do período 2026-12-23, publicação esperada 2026-12-28, última coleta 2026-12-28T19:23:43Z (atraso 1.15 d).
+- ons: SAUDAVEL — referência 2026-12-27, fim do período 2026-12-27, publicação esperada 2026-12-28, última coleta 2026-12-28T19:25:54Z (atraso 1.15 d).
+- inpe_queimadas: SAUDAVEL — referência 2026-12-27, fim do período 2026-12-27, publicação esperada 2026-12-28, última coleta 2026-12-28T19:25:55Z (atraso 1.15 d).
+- chirps_v3: SAUDAVEL — referência 2026-11, fim do período 2026-11-30, publicação esperada 2027-01-04, última coleta 2026-12-22T07:17:45Z (atraso -5.85 d).
 
 ## 5. Incidentes
 - Nenhum incidente aberto no período.
